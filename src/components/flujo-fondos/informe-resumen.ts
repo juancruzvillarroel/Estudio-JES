@@ -25,6 +25,21 @@ const COLORES_RUBRO = [
   "#7f8c8d",
 ];
 
+/**
+ * Color del rubro que ocupa el lugar `i` en el ranking de gasto. Lo usan el
+ * informe y la torta del Resumen, así un rubro se ve del mismo color en la
+ * pantalla y en el papel.
+ *
+ * Pasados los diez de la paleta, en vez de repetirlos (dos rubros con el mismo
+ * color en la torta no se distinguen) se generan tonos nuevos girando el matiz
+ * por el ángulo áureo, que reparte los colores sin que dos seguidos se parezcan.
+ */
+export function colorRubro(i: number) {
+  if (i < COLORES_RUBRO.length) return COLORES_RUBRO[i];
+  const matiz = Math.round(((i - COLORES_RUBRO.length) * 137.508 + 20) % 360);
+  return `hsl(${matiz} 45% 52%)`;
+}
+
 export type FilaInversorInforme = {
   nombre: string;
   porcentaje: number;
@@ -202,15 +217,15 @@ function seccionRubros(rubros: RubroInforme[], gastoTotalTexto: string) {
   const apilada = rubros
     .map(
       (r, i) =>
-        `<div style="width:${ancho(r.porcentaje)}%;background:${
-          COLORES_RUBRO[i % COLORES_RUBRO.length]
-        }" title="${esc(r.etiqueta)}"></div>`
+        `<div style="width:${ancho(r.porcentaje)}%;background:${colorRubro(i)}" title="${esc(
+          r.etiqueta
+        )}"></div>`
     )
     .join("");
 
   const filas = rubros
     .map((r, i) => {
-      const color = COLORES_RUBRO[i % COLORES_RUBRO.length];
+      const color = colorRubro(i);
       const relativo = mayor > 0 ? (r.porcentaje / mayor) * 100 : 0;
       return `
       <tr>

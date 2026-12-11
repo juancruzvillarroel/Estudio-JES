@@ -9,6 +9,7 @@ import { Label } from "@/components/ui/label";
 import { abrirInformeResumen, type BloqueInforme } from "@/components/flujo-fondos/informe-resumen";
 import { Panel } from "@/components/flujo-fondos/panel";
 import { HonorariosPanel } from "@/components/flujo-fondos/honorarios-panel";
+import { TortaRubros } from "@/components/flujo-fondos/torta-rubros";
 import { cn, formatMontoMoneda, formatFecha } from "@/lib/utils";
 import { netoCambios } from "@/lib/cambios-moneda";
 import type {
@@ -468,7 +469,7 @@ export function ResumenFlujoFondos({
   const pesoTerreno = gastadoUSD > 0 ? (gastadoTerrenoUSD / gastadoUSD) * 100 : 0;
   const pesoConstruccion = gastadoUSD > 0 ? (gastadoConstruccionUSD / gastadoUSD) * 100 : 0;
 
-  // --- Gasto por rubro (solo para el informe) ---
+  // --- Gasto por rubro (la torta de la pantalla y la tabla del informe) ---
   // Se listan únicamente los rubros con gasto en el período; los que quedaron
   // en cero no aparecen. Los gastos sin rubro se agrupan aparte para que la
   // suma de la tabla cierre contra el total del período.
@@ -688,11 +689,14 @@ export function ResumenFlujoFondos({
       </Panel>
 
       {/* Segunda fila: los dos bloques que miran el gasto desde otro ángulo.
-          Van a la par en pantallas anchas y se apilan en las angostas. */}
-      <div className="grid items-start gap-5 lg:grid-cols-2">
+          Van a la par en pantallas anchas y se apilan en las angostas. Se
+          estiran al alto del más largo (`h-full` en cada uno) para que la fila
+          cierre pareja y no quede un hueco debajo del más corto. */}
+      <div className="grid gap-5 lg:grid-cols-2">
         {panelHonorarios}
 
         <Panel
+          className="h-full"
           titulo="Facturación de gastos"
           descripcion="Un gasto cuenta como facturado según el medio de pago con el que se abonó"
         >
@@ -774,6 +778,15 @@ export function ResumenFlujoFondos({
           )}
         </Panel>
       </div>
+
+      {gastoPorRubro.length > 0 && (
+        <Panel
+          titulo="Gasto por rubro"
+          descripcion="En dólares, en el período elegido. Pasá el mouse por un rubro para ver su parte"
+        >
+          <TortaRubros rubros={gastoPorRubro} />
+        </Panel>
+      )}
 
       <Panel
         titulo="Costo por m² vendible"
