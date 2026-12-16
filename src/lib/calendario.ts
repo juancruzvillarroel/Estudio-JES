@@ -194,6 +194,22 @@ export function diaDeLaSemana(dia: string): number {
   return (new Date(`${dia}T12:00:00Z`).getUTCDay() + 6) % 7;
 }
 
+/** El lunes de la semana de ese día (la semana del calendario arranca el lunes). */
+export function lunesDe(dia: string): string {
+  return sumarDias(dia, -diaDeLaSemana(dia));
+}
+
+export function esClaveDia(valor: string | undefined): valor is string {
+  return !!valor && /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(valor);
+}
+
+/** Cómo se mira el calendario: el mes entero, una semana o solo de lunes a viernes. */
+export type VistaCalendario = "mes" | "semana" | "laboral";
+
+export function esVista(valor: string | undefined): valor is VistaCalendario {
+  return valor === "mes" || valor === "semana" || valor === "laboral";
+}
+
 /** "2026-12" del mes que contiene a ese día. */
 export function claveMes(dia: string): string {
   return dia.slice(0, 7);
