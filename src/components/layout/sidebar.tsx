@@ -6,6 +6,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { LogOut, ChevronDown } from "lucide-react";
 import { NAV_ITEMS } from "./nav-items";
+import { Campanita } from "./campanita";
 import { logout } from "@/actions/auth";
 import { cn } from "@/lib/utils";
 
@@ -16,11 +17,13 @@ export function Sidebar({
   esAdmin,
   paginasPermitidas,
   proyectos,
+  campanita,
 }: {
   nombre: string;
   esAdmin: boolean;
   paginasPermitidas: string[];
   proyectos: ProyectoOpcion[];
+  campanita: Omit<React.ComponentProps<typeof Campanita>, "variante">;
 }) {
   const pathname = usePathname();
   const enProyectos = pathname.startsWith("/proyectos");
@@ -33,7 +36,7 @@ export function Sidebar({
 
   return (
     <aside className="hidden md:fixed md:inset-y-0 md:left-0 md:z-20 md:flex md:w-56 md:flex-col md:overflow-y-auto md:border-r md:border-neutral-800 md:bg-black">
-      <div className="px-5 py-6">
+      <div className="flex items-start justify-between px-5 py-6">
         <Image
           src="/logo-jes.png"
           alt="JES & arqs"
@@ -41,6 +44,7 @@ export function Sidebar({
           height={70}
           className="invert"
         />
+        <Campanita {...campanita} variante="lateral" />
       </div>
       <nav className="flex flex-1 flex-col gap-1 px-2">
         {items.map((item) => {

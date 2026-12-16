@@ -1,4 +1,5 @@
 import {
+  CalendarDays,
   LayoutDashboard,
   Building2,
   Truck,
@@ -14,6 +15,8 @@ export const NAV_ITEMS = [
   // Sin `key`: las tareas las ve cualquier usuario logueado, no dependen de
   // los permisos por sección.
   { href: "/tareas", label: "Tareas", icon: ListChecks },
+  // Sin `key` por lo mismo: la agenda es de todo el equipo.
+  { href: "/calendario", label: "Calendario", icon: CalendarDays },
   { href: "/pedidos", label: "Pedidos y entregas", icon: ClipboardList, key: "pedidos" },
   { href: "/proveedores", label: "Proveedores y materiales", icon: Truck, key: "proveedores" },
   { href: "/inventario", label: "Inventario", icon: Warehouse, key: "inventario" },

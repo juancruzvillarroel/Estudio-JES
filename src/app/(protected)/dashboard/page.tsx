@@ -3,9 +3,55 @@ import { prisma } from "@/lib/db";
 import { requireSeccion } from "@/lib/dal";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { FilaEvento } from "@/components/calendario/calendario-mensual";
+import {
+  agruparPorDia,
+  claveDia,
+  claveMes,
+  eventoInclude,
+  filtroEnDias,
+  filtroEventosDe,
+  mapEvento,
+  nombreDia,
+  sumarDias,
+} from "@/lib/calendario";
+
+/** Cuántos días para adelante mira "Próximos eventos". */
+const DIAS_AGENDA = 7;
 
 export default async function DashboardPage() {
-  await requireSeccion("dashboard");
+  const session = await requireSeccion("dashboard");
+
+  // Lo de hoy y la próxima semana que le toca a quien entra: donde lo invitaron
+  // y lo que es de todo el equipo. Lo que ya terminó hoy deja de aparecer.
+  const ahora = new Date();
+  const ahoraEnMs = ahora.getTime();
+  const hoy = claveDia(ahora);
+  const eventosRaw = await prisma.evento.findMany({
+    where: {
+      AND: [filtroEventosDe(session.userId), filtroEnDias(hoy, sumarDias(hoy, DIAS_AGENDA))],
+    },
+    include: eventoInclude,
+    orderBy: { inicio: "asc" },
+  });
+  // Un evento sin hora de fin se sigue mostrando hasta una hora después de
+  // empezar: un llenado de las 8 no desaparece del Inicio a las 8 y un minuto.
+  const haceUnaHora = new Date(ahoraEnMs - 60 * 60 * 1000).toISOString();
+  const proximos = eventosRaw
+    .map(mapEvento)
+    .filter((e) => e.todoElDia || (e.fin ?? e.inicio) >= haceUnaHora);
+
+  // Los de varios días (vacaciones) se muestran una sola vez, en el primer día
+  // que entra en la lista: repetidos en cada día de la semana taparían el
+  // resto, y el renglón ya dice de cuándo a cuándo son.
+  const yaMostrados = new Set<string>();
+  const porDia = new Map<string, typeof proximos>();
+  for (const [dia, eventos] of agruparPorDia(proximos)) {
+    if (dia < hoy || dia > sumarDias(hoy, DIAS_AGENDA)) continue;
+    const nuevos = eventos.filter((e) => !yaMostrados.has(e.id));
+    nuevos.forEach((e) => yaMostrados.add(e.id));
+    if (nuevos.length > 0) porDia.set(dia, nuevos);
+  }
 
   const proyectos = await prisma.proyecto.findMany({
     where: { estado: "ACTIVO" },
@@ -60,9 +106,46 @@ export default async function DashboardPage() {
       <div className="border-b border-neutral-800 pb-4">
         <h1 className="text-3xl font-semibold tracking-tight">Inicio</h1>
         <p className="mt-1 whitespace-nowrap text-xs text-muted-foreground sm:text-sm">
-          Abastecimiento de proyectos activos en un solo lugar.
+          Agenda y abastecimiento de proyectos activos en un solo lugar.
         </p>
       </div>
+
+      <section className="mt-6 flex flex-col gap-3">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-lg font-semibold">Próximos eventos</h2>
+          <Link href="/calendario" className="text-sm text-muted-foreground hover:text-foreground">
+            Ver calendario
+          </Link>
+        </div>
+        {porDia.size === 0 ? (
+          <p className="text-sm text-muted-foreground">
+            No hay nada agendado para hoy ni para los próximos {DIAS_AGENDA} días.
+          </p>
+        ) : (
+          <div className="grid gap-4 lg:grid-cols-2">
+            {[...porDia.entries()].map(([dia, eventos]) => (
+              <div key={dia} className="flex flex-col gap-1.5">
+                <p
+                  className={
+                    dia === hoy
+                      ? "text-xs font-semibold capitalize"
+                      : "text-xs font-medium capitalize text-muted-foreground"
+                  }
+                >
+                  {dia === hoy ? `Hoy, ${nombreDia(dia)}` : nombreDia(dia)}
+                </p>
+                {eventos.map((e) => (
+                  <Link key={e.id} href={`/calendario?mes=${claveMes(dia)}`} className="hover:opacity-80">
+                    <FilaEvento evento={e} />
+                  </Link>
+                ))}
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      <h2 className="mt-8 text-lg font-semibold">Abastecimiento</h2>
 
       {conAbastecimientoAbierto.length === 0 ? (
         <p className="mt-8 text-sm text-muted-foreground">

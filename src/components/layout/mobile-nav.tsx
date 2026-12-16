@@ -3,14 +3,17 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { NAV_ITEMS } from "./nav-items";
+import { Campanita } from "./campanita";
 import { cn } from "@/lib/utils";
 
 export function MobileNav({
   esAdmin,
   paginasPermitidas,
+  campanita,
 }: {
   esAdmin: boolean;
   paginasPermitidas: string[];
+  campanita: Omit<React.ComponentProps<typeof Campanita>, "variante">;
 }) {
   const pathname = usePathname();
   const items = NAV_ITEMS.filter(
@@ -36,6 +39,9 @@ export function MobileNav({
           </Link>
         );
       })}
+      {/* En el celular no hay barra lateral: la campanita va al final de la
+          barra de abajo, como un ícono más. */}
+      <Campanita {...campanita} variante="movil" />
     </nav>
   );
 }
