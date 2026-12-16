@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { put } from "@vercel/blob";
 import { prisma } from "@/lib/db";
 import { requireSeccion } from "@/lib/dal";
+import { datosTilde } from "@/lib/documentos";
 
 export async function crearCategoriaDocumento(
   proyectoId: string,
@@ -447,20 +448,27 @@ async function getOrCreateDocumento(proyectoId: string, tipoId: string) {
   });
 }
 
-// Tilda/destilda el documento a mano (checklist simple, sin archivo adjunto).
+// Tilda/destilda el documento a mano con la cajita del listado, sin archivo
+// adjunto ni tarea de por medio.
 export async function actualizarEstadoDocumento(
   proyectoId: string,
   tipoId: string,
   presentado: boolean
-) {
-  await requireSeccion("proyectos");
+): Promise<{ success: true } | { success: false; error: string }> {
+  const session = await requireSeccion("proyectos");
 
-  const documento = await getOrCreateDocumento(proyectoId, tipoId);
-  await prisma.documento.update({
-    where: { id: documento.id },
-    data: { estado: presentado ? "PRESENTADO" : "PENDIENTE" },
-  });
+  try {
+    const documento = await getOrCreateDocumento(proyectoId, tipoId);
+    await prisma.documento.update({
+      where: { id: documento.id },
+      data: datosTilde(presentado, session.userId),
+    });
+  } catch (error) {
+    console.error("actualizarEstadoDocumento", error);
+    return { success: false, error: "No se pudo guardar el tilde del plano." };
+  }
   revalidatePath(`/proyectos/${proyectoId}`);
+  return { success: true };
 }
 
 export async function actualizarNotasDocumento(proyectoId: string, tipoId: string, notas: string) {
@@ -477,7 +485,7 @@ export async function actualizarNotasDocumento(proyectoId: string, tipoId: strin
 // Subir un archivo nuevo reemplaza al anterior (un solo archivo por
 // documento) y marca automáticamente el documento como Presentado.
 export async function subirArchivoDocumento(proyectoId: string, tipoId: string, archivo: File) {
-  await requireSeccion("proyectos");
+  const session = await requireSeccion("proyectos");
 
   if (!archivo || archivo.size === 0) return;
 
@@ -487,19 +495,23 @@ export async function subirArchivoDocumento(proyectoId: string, tipoId: string, 
   });
   await prisma.documento.update({
     where: { id: documento.id },
-    data: { archivoNombre: archivo.name, archivoUrl: blob.url, estado: "PRESENTADO" },
+    data: {
+      archivoNombre: archivo.name,
+      archivoUrl: blob.url,
+      ...datosTilde(true, session.userId),
+    },
   });
   revalidatePath(`/proyectos/${proyectoId}`);
 }
 
 // Quitar el archivo vuelve a marcar el documento como Pendiente.
 export async function eliminarArchivoDocumento(proyectoId: string, tipoId: string) {
-  await requireSeccion("proyectos");
+  const session = await requireSeccion("proyectos");
 
   const documento = await getOrCreateDocumento(proyectoId, tipoId);
   await prisma.documento.update({
     where: { id: documento.id },
-    data: { archivoNombre: null, archivoUrl: null, estado: "PENDIENTE" },
+    data: { archivoNombre: null, archivoUrl: null, ...datosTilde(false, session.userId) },
   });
   revalidatePath(`/proyectos/${proyectoId}`);
 }

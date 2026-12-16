@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import type { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/db";
 import { verifySession } from "@/lib/dal";
+import { datosTilde } from "@/lib/documentos";
 import {
   TareaSchema,
   TareaUpdateSchema,
@@ -145,12 +146,17 @@ const ERROR_TAREA_ACTIVA = "ERROR_TAREA_ACTIVA";
  * Así el tilde de Documentación no se toca a mano para las tareas que
  * siguen este circuito: sigue solo a la tarea, para adelante y para atrás
  * (si se la reabre, el plano vuelve a quedar pendiente).
+ *
+ * Como tilde del plano queda quien completó la tarea, que es quien la dio por
+ * terminada. La sesión sale de la caché de `verifySession`, así que pedirla de
+ * nuevo acá no cuesta otra lectura de la cookie.
  */
 async function sincronizarDocumentoVinculado(documentoId: string | null, estado: EstadoTarea) {
   if (!documentoId) return;
+  const { userId } = await verifySession();
   await prisma.documento.update({
     where: { id: documentoId },
-    data: { estado: estado === "COMPLETADA" ? "PRESENTADO" : "PENDIENTE" },
+    data: datosTilde(estado === "COMPLETADA", userId),
   });
 }
 
@@ -200,7 +206,10 @@ export async function crearTarea(input: TareaInput): Promise<ActionResult> {
         // quedar pendiente: de ahora en más el color lo manda esta tarea, y
         // arranca en rojo.
         if (documento.estado === "PRESENTADO") {
-          await tx.documento.update({ where: { id: documento.id }, data: { estado: "PENDIENTE" } });
+          await tx.documento.update({
+            where: { id: documento.id },
+            data: datosTilde(false, session.userId),
+          });
         }
         documentoId = documento.id;
       }

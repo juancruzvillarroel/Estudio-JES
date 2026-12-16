@@ -82,6 +82,96 @@ model User {
 
   tareasCreadas   Tarea[]         @relation("TareaCreadaPor")
   tareasAsignadas TareaAsignado[]
+
+  documentosTildados Documento[] @relation("DocumentoTildadoPor")
+
+  eventosCreados   Evento[]             @relation("EventoCreadoPor")
+  eventosParticipa EventoParticipante[]
+  notificaciones   Notificacion[]
+}
+
+// ---------------------------------------------------------------------------
+// Calendario: reuniones, hormigonados, entregas y demás fechas del estudio.
+// Reemplaza al calendario de Outlook para todo lo que es de obra, así queda
+// pegado al resto del sistema (la obra, el equipo, el Inicio).
+// ---------------------------------------------------------------------------
+
+// Cada tipo tiene su color en el calendario (ver TIPOS_EVENTO en
+// src/lib/calendario.ts). Es un enum y no un catálogo editable porque son
+// pocos, estables, y el color va atado al código.
+enum TipoEvento {
+  REUNION
+  HORMIGONADO
+  ENTREGA_MATERIALES
+  INSPECCION
+  // Ocupan varios días (de `inicio` a `fin`, los dos al mediodía UTC). Quién
+  // se va son los participantes.
+  VACACIONES
+  OTRO
+}
+
+model Evento {
+  id          String     @id @default(cuid())
+  titulo      String
+  tipo        TipoEvento @default(REUNION)
+  // Momento real de inicio. Los eventos con hora se guardan como el instante
+  // exacto (hora de Buenos Aires convertida a UTC). Los de todo el día se
+  // guardan al mediodía UTC, igual que el resto de las fechas de calendario
+  // del sistema, para que ningún huso los corra de día.
+  inicio      DateTime
+  // Opcional: muchas cosas tienen hora de arranque y nada más (un llenado, una
+  // entrega). En un evento con hora es el mismo día que `inicio`. En uno de
+  // todo el día es el último día que ocupa (vacaciones, una licencia), también
+  // al mediodía UTC; null si es de un solo día.
+  fin         DateTime?
+  todoElDia   Boolean    @default(false)
+  // La obra a la que corresponde, si es de una. Al borrar la obra el evento
+  // queda suelto en vez de desaparecer: sigue siendo algo que pasó.
+  proyectoId  String?
+  proyecto    Proyecto?  @relation(fields: [proyectoId], references: [id], onDelete: SetNull)
+  creadoPorId String
+  creadoPor   User       @relation("EventoCreadoPor", fields: [creadoPorId], references: [id])
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  // Quiénes están invitados. Sin nadie, el evento es "de todo el equipo": lo
+  // ven todos en su Inicio y el aviso les llega a todos.
+  participantes  EventoParticipante[]
+  notificaciones Notificacion[]
+
+  @@index([inicio])
+  @@index([proyectoId])
+}
+
+model EventoParticipante {
+  eventoId String
+  evento   Evento @relation(fields: [eventoId], references: [id], onDelete: Cascade)
+  userId   String
+  user     User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([eventoId, userId])
+  @@index([userId])
+}
+
+// Los avisos de la campanita. Se guardan (a diferencia de los recordatorios
+// de "hoy", que se calculan) porque cada uno tiene su propio leído/no leído
+// por persona. Por ahora los genera solo el calendario; el texto ya viene
+// armado para que otros módulos puedan sumar los suyos sin tocar la pantalla.
+model Notificacion {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  texto     String
+  // A dónde lleva el clic. Null si ya no hay nada que abrir (evento borrado).
+  url       String?
+  // El evento que la originó. Si se borra, el aviso queda (cuenta que se
+  // canceló) pero sin vínculo.
+  eventoId  String?
+  evento    Evento?  @relation(fields: [eventoId], references: [id], onDelete: SetNull)
+  leida     Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([userId, leida])
 }
 
 model Proyecto {
@@ -157,6 +247,7 @@ model Proyecto {
   computo          ComputoItem[]
   computoSecciones ComputoSeccion[]
   computoFechas    ComputoFecha[]
+  eventos          Evento[]
 }
 
 // Catálogo de categorías de la pestaña "Municipal": igual que
@@ -356,6 +447,14 @@ model Documento {
   // Se actualiza automáticamente: PRESENTADO al adjuntar el archivo,
   // PENDIENTE si se lo quita. No se edita a mano.
   estado        EstadoDocumento @default(PENDIENTE)
+  // Quién dejó el plano en PRESENTADO y cuándo, para que en el listado se vea
+  // quién lo tildó sin tener que armarle una tarea. Vale para cualquier camino
+  // que lo tilde: la cajita, subir el archivo o completar la tarea vinculada.
+  // Se vacía cuando vuelve a PENDIENTE: un tilde que ya no está no tiene autor.
+  // Null también en los que se tildaron antes de que existiera la columna.
+  tildadoPorId  String?
+  tildadoPor    User?           @relation("DocumentoTildadoPor", fields: [tildadoPorId], references: [id], onDelete: SetNull)
+  tildadoEl     DateTime?
   notas         String?
   // Un solo archivo por documento (subir uno nuevo reemplaza al anterior).
   archivoNombre String?
@@ -502,23 +601,23 @@ model ComputoFecha {
 // sirven. Una plantilla compartida obligaría a acertarle a todas las obras de
 // una, que es justo lo que no se puede al empezar.
 model ComputoSeccion {
-  id         String      @id @default(cuid())
-  proyectoId String
-  proyecto   Proyecto    @relation(fields: [proyectoId], references: [id], onDelete: Cascade)
-  rubroId    String
-  rubro      Rubro       @relation(fields: [rubroId], references: [id], onDelete: Cascade)
+  id          String      @id @default(cuid())
+  proyectoId  String
+  proyecto    Proyecto    @relation(fields: [proyectoId], references: [id], onDelete: Cascade)
+  rubroId     String
+  rubro       Rubro       @relation(fields: [rubroId], references: [id], onDelete: Cascade)
   // De qué lado del switch vive. Default MATERIALES porque es el lado con el
   // que se arranca a computar y porque es lo que eran todas las secciones
   // cargadas antes de que el switch existiera.
-  tipo       TipoComputo @default(MATERIALES)
-  nombre     String
+  tipo        TipoComputo @default(MATERIALES)
+  nombre      String
   // Si esta sección es del área "Cómputos 2": una grilla en paralelo a la de
   // siempre, para volver a cargar un rubro de cero sin tocar lo ya armado.
   // Entra en la clave de abajo junto con el nombre para que las dos áreas
   // puedan tener una sección "HORMIGÓN" cada una sin chocar entre sí.
-  esComputos2 Boolean    @default(false)
-  orden      Int         @default(0)
-  createdAt  DateTime    @default(now())
+  esComputos2 Boolean     @default(false)
+  orden       Int         @default(0)
+  createdAt   DateTime    @default(now())
   // En qué orden se leen las filas de ESTA grilla: ["nivel:abc", "extra:def"].
   //
   // Va acá y no en el orden de los niveles porque las dos clases de fila se
@@ -532,7 +631,7 @@ model ComputoSeccion {
   // final, que es donde uno espera encontrar lo recién agregado. Vacío quiere
   // decir "sin tocar": los niveles en el orden de la obra y las filas extra
   // atrás.
-  ordenFilas String[]    @default([])
+  ordenFilas  String[]    @default([])
 
   items      ComputoItem[]
   filasExtra ComputoFilaExtra[]
@@ -566,7 +665,7 @@ model ComputoFilaExtra {
   orden     Int            @default(0)
   createdAt DateTime       @default(now())
 
-  mediciones ComputoMedicion[]
+  mediciones        ComputoMedicion[]
   subItemMediciones ComputoSubItemMedicion[]
 
   @@unique([seccionId, nombre])
@@ -670,20 +769,20 @@ model UnidadProyecto {
 // No hay ningún nivel obligatorio ni creado por defecto. Una obra sin niveles
 // cargados no está rota: el cómputo cae en "Toda la obra" hasta que se carguen.
 model NivelProyecto {
-  id         String   @id @default(cuid())
-  proyectoId String
-  proyecto   Proyecto @relation(fields: [proyectoId], references: [id], onDelete: Cascade)
-  nombre     String
-  orden      Int      @default(0)
+  id           String   @id @default(cuid())
+  proyectoId   String
+  proyecto     Proyecto @relation(fields: [proyectoId], references: [id], onDelete: Cascade)
+  nombre       String
+  orden        Int      @default(0)
   // Cuántas plantas iguales representa este nivel ("planta tipo" = varios
   // pisos idénticos que se cargan y se miden una sola vez). Default 1 para
   // que un nivel común no se vea distinto de los que ya existían: el cómputo
   // de cada medida de este nivel se multiplica por este número (ver
   // parcialMedicion en src/lib/computos.ts).
-  repeticiones Int    @default(1)
-  createdAt  DateTime @default(now())
+  repeticiones Int      @default(1)
+  createdAt    DateTime @default(now())
 
-  mediciones ComputoMedicion[]
+  mediciones        ComputoMedicion[]
   subItemMediciones ComputoSubItemMedicion[]
 
   @@unique([proyectoId, nombre])
@@ -1127,8 +1226,8 @@ model Tarea {
   // el plano del que salió: al completarse esta tarea, el plano se tilda solo
   // (y si se reabre la tarea, el plano vuelve a quedar pendiente). Null en
   // las tareas que se cargan sueltas, sin pasar por Documentación.
-  documentoId    String?
-  documento      Documento?     @relation(fields: [documentoId], references: [id])
+  documentoId String?
+  documento   Documento? @relation(fields: [documentoId], references: [id])
 
   asignados TareaAsignado[]
   items     TareaItem[]
@@ -1326,13 +1425,13 @@ model ComputoItem {
   // Cuántas unidades de material entran por cada unidad medida: 15 ladrillos
   // por metro de pared, 8 kg de cemento por m² de revoque. Null = el ítem se
   // pide en la misma unidad en la que se mide y no hay nada que convertir.
-  rinde       Decimal?         @db.Decimal(12, 4)
+  rinde       Decimal?       @db.Decimal(12, 4)
   // En qué queda la cuenta: UN para los ladrillos, KG para el cemento. Sólo
   // tiene sentido junto con `rinde`.
   rindeUnidad UnidadComputo?
   // Cuántas unidades de material vienen por bulto: 198 ladrillos por palet, 25
   // kg por bolsa. Null = se compra suelto y no hay bultos que contar.
-  porBulto    Decimal?         @db.Decimal(12, 4)
+  porBulto    Decimal?       @db.Decimal(12, 4)
   // Cómo se llama el bulto en la obra: "palet", "bolsa", "caja". Es la etiqueta
   // de la fila del pie; sin esto diría "bultos", que no lo dice nadie.
   bultoNombre String?
@@ -1343,12 +1442,12 @@ model ComputoItem {
   // lado del nombre del ítem para que la orden de compra diga qué pieza
   // exacta es y no sólo "inodoro". Cualquier ítem lo puede tener, no sólo los
   // de ese rubro: no hay forma de saber de antemano a quién más le sirve.
-  modelo      String?
+  modelo String?
 
-  notas       String?
-  orden       Int              @default(0)
-  createdAt   DateTime         @default(now())
-  updatedAt   DateTime         @updatedAt
+  notas     String?
+  orden     Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   mediciones ComputoMedicion[]
   // Filas de otros ítems que salen de la cantidad de éste (ver

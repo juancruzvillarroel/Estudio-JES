@@ -19,8 +19,10 @@ export async function DocumentacionSection({ proyectoId }: { proyectoId: string 
         where: { proyectoId, reemplazaTipoId: { not: null } },
         select: { reemplazaTipoId: true },
       }),
+      // El nombre de quien tildó cada plano, que se muestra al lado de la cajita.
       prisma.documento.findMany({
         where: { proyectoId },
+        include: { tildadoPor: { select: { nombre: true } } },
       }),
       // La tarea activa (sin completar) de cada plano que tiene una
       // vinculada: de ahí sale el amarillo/rojo del puntito cuando el plano
@@ -43,8 +45,16 @@ export async function DocumentacionSection({ proyectoId }: { proyectoId: string 
   const reemplazados = new Set(reemplazos.map((r) => r.reemplazaTipoId));
 
   const tareaActivaPorDocumento = new Map(tareasActivas.map((t) => [t.documentoId!, t]));
+  // Objetos planos para el cliente: sin el modelo de Prisma ni fechas Date.
   const documentos = documentosRaw.map((d) => ({
-    ...d,
+    id: d.id,
+    tipoId: d.tipoId,
+    estado: d.estado,
+    notas: d.notas,
+    archivoNombre: d.archivoNombre,
+    archivoUrl: d.archivoUrl,
+    tildadoPorNombre: d.tildadoPor?.nombre ?? null,
+    tildadoEl: d.tildadoEl?.toISOString() ?? null,
     tareaActiva: tareaActivaPorDocumento.get(d.id) ?? null,
   }));
 

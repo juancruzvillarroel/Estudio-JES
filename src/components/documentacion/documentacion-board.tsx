@@ -74,6 +74,9 @@ type Documento = {
   notas: string | null;
   archivoNombre: string | null;
   archivoUrl: string | null;
+  /** Quién lo tildó y cuándo (ISO). Null si está pendiente o se tildó antes de registrarlo. */
+  tildadoPorNombre: string | null;
+  tildadoEl: string | null;
   tareaActiva: TareaActiva | null;
 };
 
@@ -474,6 +477,8 @@ function NodoDocumento({
         nombre={tipo.nombre}
         descripcion={tipo.descripcion}
         estado={documento?.estado ?? "PENDIENTE"}
+        tildadoPorNombre={documento?.tildadoPorNombre ?? null}
+        tildadoEl={documento?.tildadoEl ?? null}
         tareaActiva={documento?.tareaActiva ?? null}
         compartido={compartido}
         tituloTareaInicial={titulosAuto.get(tipo.id) ?? tipo.nombre}

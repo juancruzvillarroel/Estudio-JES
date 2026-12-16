@@ -1,9 +1,10 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useOptimistic, useState, useTransition } from "react";
 import { ListPlus } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { DeleteButton } from "@/components/ui/delete-button";
 import {
   actualizarEstadoDocumento,
@@ -24,6 +25,16 @@ const COLOR_PUNTO: Record<ReturnType<typeof colorEstadoDocumento>, string> = {
 /** Lo que cuenta de la tarea activa para decidir el color y el texto del punto. */
 type TareaActiva = { id: string; estado: EstadoTarea; aCorregir: boolean; titulo: string };
 
+// El tilde es un momento, no una fecha de calendario: se muestra en la hora de
+// Buenos Aires para que uno hecho a la noche no aparezca al día siguiente, y
+// con la zona fija para que el servidor y el navegador escriban lo mismo.
+const FECHA_TILDE = new Intl.DateTimeFormat("es-AR", {
+  timeZone: "America/Argentina/Buenos_Aires",
+  day: "2-digit",
+  month: "2-digit",
+  year: "numeric",
+});
+
 const ESTADO_TAREA_LABEL: Record<EstadoTarea, string> = {
   PENDIENTE: "Pendiente",
   EN_REVISION: "En revisión",
@@ -36,6 +47,8 @@ export function DocumentoItemCard({
   nombre,
   descripcion,
   estado,
+  tildadoPorNombre,
+  tildadoEl,
   tareaActiva,
   compartido,
   dragHandle,
@@ -48,6 +61,9 @@ export function DocumentoItemCard({
   nombre: string;
   descripcion: string | null;
   estado: "PENDIENTE" | "PRESENTADO";
+  /** Nombre de quien lo tildó y cuándo (ISO); null si no hay registro. */
+  tildadoPorNombre: string | null;
+  tildadoEl: string | null;
   /** La tarea sin completar vinculada a este plano, si tiene una. */
   tareaActiva: TareaActiva | null;
   /** Si viene del catálogo global, para avisar que al renombrarlo se despega. */
@@ -60,19 +76,39 @@ export function DocumentoItemCard({
 }) {
   const [pending, startTransition] = useTransition();
   const [editando, setEditando] = useState(false);
+  // La cajita cambia al instante y vuelve sola a lo que diga el servidor
+  // cuando termina la acción (o si falla).
+  const [estadoVisible, setEstadoOptimista] = useOptimistic(estado);
+  const tildado = estadoVisible === "PRESENTADO";
 
-  const handleToggle = () => {
+  const handleToggle = (marcar: boolean) => {
     startTransition(async () => {
-      await actualizarEstadoDocumento(proyectoId, tipoId, estado !== "PRESENTADO");
+      setEstadoOptimista(marcar ? "PRESENTADO" : "PENDIENTE");
+      const resultado = await actualizarEstadoDocumento(proyectoId, tipoId, marcar);
+      if (!resultado.success) toast.error(resultado.error);
     });
   };
 
-  const color = colorEstadoDocumento(estado, tareaActiva);
+  const color = colorEstadoDocumento(estadoVisible, tareaActiva);
   const descripcionPunto = tareaActiva
     ? `Tarea ${ESTADO_TAREA_LABEL[tareaActiva.estado]}${tareaActiva.aCorregir ? " (a corregir)" : ""}: "${tareaActiva.titulo}"`
-    : estado === "PRESENTADO"
-      ? `Marcar "${nombre}" como pendiente`
-      : `Marcar "${nombre}" como presentado`;
+    : "";
+  // Con una tarea abierta el tilde lo maneja ella (completarla tilda el plano,
+  // reabrirla lo destilda; ver sincronizarDocumentoVinculado): tildarlo a mano
+  // dejaría el plano diciendo una cosa y la tarea otra.
+  const tituloCajita = tareaActiva
+    ? "Se tilda solo al completar la tarea vinculada"
+    : tildado
+      ? `Destildar "${nombre}"`
+      : `Tildar "${nombre}"`;
+
+  // Quién lo tildó solo se sabe de lo que se tildó después de que existiera el
+  // registro; en los tildes viejos no se muestra nada en vez de inventar. Mientras
+  // la acción viaja, el nombre del servidor todavía no llegó, así que se espera.
+  const autorTilde =
+    tildado && estado === "PRESENTADO" && tildadoPorNombre
+      ? `Tildado por ${tildadoPorNombre}${tildadoEl ? ` el ${FECHA_TILDE.format(new Date(tildadoEl))}` : ""}`
+      : null;
 
   if (editando) {
     return (
@@ -95,13 +131,21 @@ export function DocumentoItemCard({
     <div
       className={cn(
         "flex items-center gap-2 rounded-md border p-2.5 transition-colors",
-        estado === "PRESENTADO" && "border-success/30 bg-success-bg"
+        tildado && "border-success/30 bg-success-bg"
       )}
     >
       {dragHandle}
+      <Checkbox
+        checked={tildado}
+        disabled={pending || !!tareaActiva}
+        onCheckedChange={(checked) => handleToggle(checked === true)}
+        aria-label={tituloCajita}
+        title={tituloCajita}
+      />
       <div className="min-w-0 flex-1">
         <p className="text-sm font-medium">{nombre}</p>
         {descripcion && <p className="truncate text-xs text-muted-foreground">{descripcion}</p>}
+        {autorTilde && <p className="truncate text-xs text-success">{autorTilde}</p>}
       </div>
       {/* Mientras el plano tenga una tarea sin completar no se puede crear
           otra: el punto de abajo ya cuenta en qué quedó esa, y una segunda
@@ -133,28 +177,16 @@ export function DocumentoItemCard({
         action={() => eliminarTipoDocumento(proyectoId, tipoId)}
         confirmMessage={`¿Eliminar "${nombre}" del listado de documentos?`}
       />
-      {/* El punto resume el estado real: si hay una tarea vinculada, sigue a
-          su color solo (ver colorEstadoDocumento) y no se toca a mano; si no
-          hay ninguna, es el tilde de siempre y se clickea para marcar
-          presentado/pendiente. */}
-      {tareaActiva ? (
+      {/* El tilde pasó a la cajita de la izquierda. El punto queda solo para
+          los planos con una tarea abierta, donde cuenta en qué anda esa tarea
+          (ver colorEstadoDocumento); sin tarea repetiría lo que ya dice la
+          cajita. */}
+      {tareaActiva && (
         <span
           role="img"
           title={descripcionPunto}
           aria-label={descripcionPunto}
           className={cn("inline-block h-2.5 w-2.5 shrink-0 rounded-full", COLOR_PUNTO[color])}
-        />
-      ) : (
-        <button
-          type="button"
-          onClick={handleToggle}
-          disabled={pending}
-          title={descripcionPunto}
-          aria-label={descripcionPunto}
-          className={cn(
-            "inline-block h-2.5 w-2.5 shrink-0 rounded-full transition-opacity disabled:opacity-50",
-            COLOR_PUNTO[color]
-          )}
         />
       )}
     </div>
