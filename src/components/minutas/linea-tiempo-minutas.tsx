@@ -1,74 +1,90 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { FileAudio, NotebookPen, Search } from "lucide-react";
+import { toast } from "sonner";
+import { AlertTriangle, FileAudio, Mic, NotebookPen, Plus, Search } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { DeleteButton } from "@/components/ui/delete-button";
 import { Input } from "@/components/ui/input";
-import { eliminarMinuta } from "@/actions/minutas";
-import { EtiquetaTipo } from "./asistente-minuta";
+import { asignarObraMinuta, eliminarMinuta } from "@/actions/minutas";
+import { NotaMinutaDialog } from "./nota-minuta-dialog";
 import {
-  TIPOS_PUNTO,
-  contarPuntos,
+  CATEGORIAS_MINUTA,
+  esDecision,
   formatDiaMinuta,
+  infoCategoria,
+  type CategoriaMinuta,
   type MinutaOpcion,
-  type TipoPunto,
 } from "@/lib/minutas";
 import { cn } from "@/lib/utils";
 
+type Obra = { id: string; nombre: string };
+type FiltroCategoria = "" | "DECISIONES" | CategoriaMinuta;
+
+const SELECT = "h-9 rounded-lg border border-input bg-background px-2.5 text-base md:text-sm";
+
 /**
- * La "agenda" de minutas: un punteado por día, del más nuevo al más viejo.
- * La usan la página global (con filtro por obra) y la sección de cada obra.
+ * La "agenda" de minutas: un punteado por día, del más nuevo al más viejo. La
+ * usan la página /minutas (todas las obras) y la sección de cada obra.
  *
- * Los filtros se aplican en el cliente: son pocas minutas por obra y así
- * responden al instante, sin ir al servidor en cada tecla.
+ * Arriba, el botón de nota manual y los filtros. Las decisiones llevan su
+ * etiqueta y tienen filtro y contador propios: son lo que no hay que olvidar.
+ * Los filtros se aplican en el cliente porque son pocas minutas y así
+ * responden al instante.
  */
 export function LineaTiempoMinutas({
   minutas,
-  mostrarObra,
   obras,
+  obraFija,
   obraInicial,
+  hoy,
   usuarioId,
   esAdmin,
 }: {
   minutas: MinutaOpcion[];
-  /** En la vista global cada minuta dice de qué obra es; dentro de una obra, no hace falta. */
-  mostrarObra: boolean;
-  /** Si viene, se muestra el selector de obra (solo en la vista global). */
-  obras?: { id: string; nombre: string }[];
+  /** Para elegir la obra en la nota manual y para asignar las que llegaron sin obra. */
+  obras: Obra[];
+  /** Dentro de la sección de una obra: no hay filtro de obra y la nota ya va a esa obra. */
+  obraFija?: string;
   obraInicial?: string | null;
+  hoy: string;
   usuarioId: string;
   esAdmin: boolean;
 }) {
   const router = useRouter();
+  const [notaAbierta, setNotaAbierta] = useState(false);
   const [obraId, setObraId] = useState(obraInicial ?? "");
-  const [tipo, setTipo] = useState<TipoPunto | "">("");
+  const [categoria, setCategoria] = useState<FiltroCategoria>("");
   const [busqueda, setBusqueda] = useState("");
+
+  const sinObra = minutas.filter((m) => !m.proyectoId).length;
 
   const filtradas = useMemo(() => {
     const q = busqueda.trim().toLowerCase();
-    return minutas
-      .filter((m) => !obraId || m.proyectoId === obraId)
-      .map((m) => {
-        // Con un tipo elegido, cada minuta muestra solo esos puntos, y las que
-        // no tienen ninguno desaparecen: sirve para ver "todos los pendientes".
-        const puntos = tipo ? m.puntos.filter((p) => p.tipo === tipo) : m.puntos;
-        return { ...m, puntos };
-      })
-      .filter((m) => !tipo || m.puntos.length > 0)
-      .filter(
-        (m) =>
-          !q ||
-          m.titulo.toLowerCase().includes(q) ||
-          m.proyectoNombre.toLowerCase().includes(q) ||
-          m.puntos.some((p) => p.texto.toLowerCase().includes(q))
+    return minutas.filter((m) => {
+      if (obraId === "SIN_OBRA" ? m.proyectoId : obraId && m.proyectoId !== obraId) return false;
+      if (categoria === "DECISIONES" ? !esDecision(m.categoria) : categoria && m.categoria !== categoria) {
+        return false;
+      }
+      return (
+        !q ||
+        (m.proyectoNombre ?? "").toLowerCase().includes(q) ||
+        m.puntos.some((p) => p.texto.toLowerCase().includes(q)) ||
+        (m.textoOriginal ?? "").toLowerCase().includes(q)
       );
-  }, [minutas, obraId, tipo, busqueda]);
+    });
+  }, [minutas, obraId, categoria, busqueda]);
+
+  const decisiones = useMemo(
+    () => minutas.filter((m) => (!obraId || m.proyectoId === obraId) && esDecision(m.categoria)).length,
+    [minutas, obraId]
+  );
 
   // Agrupadas por día, manteniendo el orden (ya vienen de la más nueva a la
   // más vieja desde el servidor).
   const porDia = useMemo(() => {
-    const grupos: { dia: string; minutas: typeof filtradas }[] = [];
+    const grupos: { dia: string; minutas: MinutaOpcion[] }[] = [];
     for (const m of filtradas) {
       const ultimo = grupos[grupos.length - 1];
       if (ultimo?.dia === m.fecha) ultimo.minutas.push(m);
@@ -79,41 +95,70 @@ export function LineaTiempoMinutas({
 
   return (
     <div className="flex flex-col gap-5">
-      <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
-        {obras && (
-          <select
-            value={obraId}
-            onChange={(e) => setObraId(e.target.value)}
-            aria-label="Filtrar por obra"
-            className="h-9 rounded-lg border border-input bg-background px-2.5 text-base md:text-sm"
-          >
-            <option value="">Todas las obras</option>
-            {obras.map((o) => (
-              <option key={o.id} value={o.id}>
-                {o.nombre}
-              </option>
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <Button type="button" className="h-10 px-4" onClick={() => setNotaAbierta(true)}>
+            <Plus />
+            Nueva nota
+          </Button>
+          <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+            <Mic className="h-3.5 w-3.5" />O tocá el micrófono de abajo y contalo de viva voz.
+          </p>
+        </div>
+
+        <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+          {!obraFija && (
+            <select
+              value={obraId}
+              onChange={(e) => setObraId(e.target.value)}
+              aria-label="Filtrar por obra"
+              className={SELECT}
+            >
+              <option value="">Todas las obras</option>
+              {sinObra > 0 && <option value="SIN_OBRA">Sin obra asignada ({sinObra})</option>}
+              {obras.map((o) => (
+                <option key={o.id} value={o.id}>
+                  {o.nombre}
+                </option>
+              ))}
+            </select>
+          )}
+          <div className="relative sm:w-64">
+            <Search className="pointer-events-none absolute top-1/2 left-2.5 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              value={busqueda}
+              onChange={(e) => setBusqueda(e.target.value)}
+              placeholder="Buscar en las minutas"
+              className="h-9 pl-8"
+            />
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            <Filtro activo={categoria === ""} onClick={() => setCategoria("")}>
+              Todo
+            </Filtro>
+            <Filtro activo={categoria === "DECISIONES"} onClick={() => setCategoria("DECISIONES")}>
+              Decisiones ({decisiones})
+            </Filtro>
+            {CATEGORIAS_MINUTA.filter((c) => esDecision(c.clave)).map((c) => (
+              <Filtro key={c.clave} activo={categoria === c.clave} onClick={() => setCategoria(c.clave)}>
+                {c.label.replace("Decisión de ", "De ")}
+              </Filtro>
             ))}
-          </select>
+          </div>
+        </div>
+
+        {!obraFija && sinObra > 0 && obraId !== "SIN_OBRA" && (
+          <button
+            type="button"
+            onClick={() => setObraId("SIN_OBRA")}
+            className="flex items-center gap-2 self-start rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-left text-sm text-warning"
+          >
+            <AlertTriangle className="h-4 w-4 shrink-0" />
+            {sinObra === 1
+              ? "Hay 1 minuta por audio sin obra asignada. Tocá para verla."
+              : `Hay ${sinObra} minutas por audio sin obra asignada. Tocá para verlas.`}
+          </button>
         )}
-        <div className="relative sm:w-64">
-          <Search className="pointer-events-none absolute top-1/2 left-2.5 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            value={busqueda}
-            onChange={(e) => setBusqueda(e.target.value)}
-            placeholder="Buscar en las minutas"
-            className="h-9 pl-8"
-          />
-        </div>
-        <div className="flex flex-wrap gap-1.5">
-          <FiltroTipo activo={tipo === ""} onClick={() => setTipo("")}>
-            Todo
-          </FiltroTipo>
-          {TIPOS_PUNTO.map((t) => (
-            <FiltroTipo key={t.clave} activo={tipo === t.clave} onClick={() => setTipo(t.clave)} clase={t.clase}>
-              {t.plural}
-            </FiltroTipo>
-          ))}
-        </div>
       </div>
 
       {porDia.length === 0 ? (
@@ -135,9 +180,10 @@ export function LineaTiempoMinutas({
                   <TarjetaMinuta
                     key={m.id}
                     minuta={m}
-                    mostrarObra={mostrarObra}
+                    mostrarObra={!obraFija}
+                    obras={obras}
                     puedeBorrar={esAdmin || m.autorId === usuarioId}
-                    onBorrada={() => router.refresh()}
+                    onCambio={() => router.refresh()}
                   />
                 ))}
               </div>
@@ -145,19 +191,26 @@ export function LineaTiempoMinutas({
           ))}
         </ol>
       )}
+
+      <NotaMinutaDialog
+        open={notaAbierta}
+        onOpenChange={setNotaAbierta}
+        obras={obras}
+        obraFija={obraFija}
+        hoy={hoy}
+        onGuardada={() => router.refresh()}
+      />
     </div>
   );
 }
 
-function FiltroTipo({
+function Filtro({
   activo,
   onClick,
-  clase,
   children,
 }: {
   activo: boolean;
   onClick: () => void;
-  clase?: string;
   children: React.ReactNode;
 }) {
   return (
@@ -167,7 +220,7 @@ function FiltroTipo({
       aria-pressed={activo}
       className={cn(
         "rounded-full border px-3 py-1 text-xs font-medium transition-colors",
-        activo ? (clase ?? "border-foreground bg-foreground text-background") : "text-muted-foreground hover:bg-muted"
+        activo ? "border-foreground bg-foreground text-background" : "text-muted-foreground hover:bg-muted"
       )}
     >
       {children}
@@ -178,66 +231,105 @@ function FiltroTipo({
 function TarjetaMinuta({
   minuta,
   mostrarObra,
+  obras,
   puedeBorrar,
-  onBorrada,
+  onCambio,
 }: {
   minuta: MinutaOpcion;
   mostrarObra: boolean;
+  obras: Obra[];
   puedeBorrar: boolean;
-  onBorrada: () => void;
+  onCambio: () => void;
 }) {
-  const cuenta = contarPuntos(minuta.puntos);
+  const [asignando, startAsignar] = useTransition();
+  const categoria = infoCategoria(minuta.categoria);
+  const sinProcesar = minuta.audioUrl && minuta.puntos.length === 0;
+
+  function asignar(proyectoId: string) {
+    if (!proyectoId) return;
+    startAsignar(async () => {
+      const r = await asignarObraMinuta(minuta.id, proyectoId);
+      if (!r.success) toast.error(r.error);
+      else {
+        toast.success(`Asignada a ${r.item.proyectoNombre}.`);
+        onCambio();
+      }
+    });
+  }
+
   return (
     <article className="relative flex flex-col gap-3 rounded-xl border bg-background p-4">
-      {/* El punto sobre la línea de tiempo, a la altura del título. */}
+      {/* El punto sobre la línea de tiempo. */}
       <span className="absolute top-5 -left-[23px] h-3 w-3 rounded-full border-2 border-background bg-foreground" />
 
       <header className="flex items-start gap-2">
-        <div className="min-w-0 flex-1">
-          {mostrarObra && (
-            <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
-              {minuta.proyectoNombre}
-            </p>
-          )}
-          <h4 className="font-semibold">{minuta.titulo}</h4>
-          <p className="text-xs text-muted-foreground">
-            {minuta.autorNombre ?? "Usuario dado de baja"}
-            {minuta.audioUrl && " · por audio"}
-            {TIPOS_PUNTO.filter((t) => cuenta[t.clave] > 0)
-              .map((t) => ` · ${cuenta[t.clave]} ${(cuenta[t.clave] === 1 ? t.label : t.plural).toLowerCase()}`)
-              .join("")}
-          </p>
+        <div className="flex min-w-0 flex-1 flex-col gap-1">
+          {mostrarObra &&
+            (minuta.proyectoId ? (
+              <p className="text-xs font-semibold tracking-wide uppercase">{minuta.proyectoNombre}</p>
+            ) : (
+              <select
+                defaultValue=""
+                disabled={asignando}
+                onChange={(e) => asignar(e.target.value)}
+                aria-label="Asignar obra"
+                className="h-8 max-w-56 rounded-lg border border-warning/50 bg-warning/10 px-2 text-sm text-warning"
+              >
+                <option value="" disabled>
+                  Sin obra · asignar…
+                </option>
+                {obras.map((o) => (
+                  <option key={o.id} value={o.id}>
+                    {o.nombre}
+                  </option>
+                ))}
+              </select>
+            ))}
+          <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+            {esDecision(minuta.categoria) && (
+              <span className={cn("rounded-full border px-2 py-0.5 font-medium", categoria.clase)}>
+                {categoria.label}
+              </span>
+            )}
+            <span>
+              {minuta.autorNombre ?? "Usuario dado de baja"}
+              {minuta.audioUrl && " · por audio"}
+            </span>
+          </div>
         </div>
         {puedeBorrar && (
           <DeleteButton
             iconOnly
-            confirmMessage={`¿Borrar la minuta "${minuta.titulo}"? No se puede deshacer.`}
+            confirmMessage="¿Borrar esta minuta? No se puede deshacer."
             action={async () => {
               const r = await eliminarMinuta(minuta.id);
               return r.success ? { success: true } : { error: r.error };
             }}
-            onDeleted={onBorrada}
+            onDeleted={onCambio}
           />
         )}
       </header>
 
-      <ul className="flex flex-col gap-2">
-        {minuta.puntos.map((p) => (
-          <li key={p.id} className="flex items-start gap-2 text-sm">
-            <EtiquetaTipo tipo={p.tipo} className="mt-0.5 w-[76px] justify-center" />
-            <span className="min-w-0 flex-1">{p.texto}</span>
-          </li>
-        ))}
-      </ul>
+      {sinProcesar ? (
+        <p className="text-sm text-muted-foreground">
+          La IA no pudo procesar este audio. Escuchalo abajo y, si hace falta, cargá una nota a mano.
+        </p>
+      ) : (
+        <ul className="flex list-disc flex-col gap-1.5 pl-5 text-sm marker:text-muted-foreground">
+          {minuta.puntos.map((p) => (
+            <li key={p.id}>{p.texto}</li>
+          ))}
+        </ul>
+      )}
 
-      {(minuta.textoOriginal || minuta.audioUrl) && (
-        <details className="text-sm">
+      {minuta.audioUrl && (
+        <details className="text-sm" open={Boolean(sinProcesar)}>
           <summary className="flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground">
             <FileAudio className="h-3.5 w-3.5" />
-            Ver lo que se contó
+            Escuchar el audio
           </summary>
           <div className="mt-2 flex flex-col gap-2 rounded-lg bg-muted/40 p-3">
-            {minuta.audioUrl && <audio controls preload="none" src={minuta.audioUrl} className="w-full" />}
+            <audio controls preload="none" src={minuta.audioUrl} className="w-full" />
             {minuta.textoOriginal && (
               <p className="whitespace-pre-wrap text-muted-foreground">{minuta.textoOriginal}</p>
             )}

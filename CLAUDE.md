@@ -84,14 +84,16 @@ Entre paréntesis, la clave de permiso que piden sus Server Actions (`requireSec
   con prioridad, asignados, checklist por secciones y circuito de revisión ("A corregir").
   Se ven en el proyecto y en `/tareas`; los cambios tienen que refrescar las dos vistas.
   `actions/tareas.ts`, `src/lib/tareas.ts`, `components/tareas/`.
-- **Minutas de obra** (sin permiso propio, igual que Tareas): lo que el equipo cuenta al salir
-  de una visita, en puntos con fecha (Avance, Decisión, Pendiente, Nota). Se cargan desde un
-  asistente (`/minutas/nueva`) que graba audio o recibe texto. Gemini (plan gratuito,
-  `GEMINI_API_KEY`) escucha el audio y lo ordena en puntos en una sola llamada; como
-  alternativa paga quedan Claude + OpenAI, y sin ninguna clave se clasifica por palabras clave
-  (`src/lib/ia-minutas.ts`, `ordenarSinIA` en `src/lib/minutas.ts`). Nada se guarda hasta que la
-  persona revisa los puntos. Se ven en
-  `/minutas` y como tarjeta en la portada de cada obra. `actions/minutas.ts`, `src/lib/minutas.ts`,
+- **Minutas de obra** (sin permiso propio, igual que Tareas): la agenda de cada obra, un
+  punteo simple con fecha, sin título ni tipos por punto. Entran de dos formas:
+  - Por audio, con la burbuja del micrófono que está en todas las pantallas
+    (`components/minutas/burbuja-microfono.tsx`, montada en el layout). Se toca, se habla y se
+    guarda solo: Gemini (plan gratuito, `GEMINI_API_KEY`) reconoce la obra nombrada y arma el
+    punteo (`src/lib/ia-minutas.ts`; alternativa paga: Claude + OpenAI). Si no reconoce la obra
+    o falla, se guarda igual con el audio y se asigna o completa a mano.
+  - A mano, desde `/minutas` o la sección de la obra: obra, fecha (hoy por defecto) y categoría
+    (Obra, Decisión de obra, Decisión de proyecto), para llevar la cuenta de las decisiones.
+  Se ven en `/minutas` y como tarjeta en la portada de cada obra. `actions/minutas.ts`, `src/lib/minutas.ts`,
   `components/minutas/`.
 - **Usuarios** (solo administradores): alta de usuarios y permisos por sección. Se entra con
   nombre de usuario, no con email (`src/lib/usuarios.ts`). `actions/usuarios.ts`,

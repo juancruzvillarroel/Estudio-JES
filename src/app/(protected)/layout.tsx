@@ -2,6 +2,7 @@ import { prisma } from "@/lib/db";
 import { verifySession } from "@/lib/dal";
 import { Sidebar } from "@/components/layout/sidebar";
 import { MobileNav } from "@/components/layout/mobile-nav";
+import { BurbujaMicrofono } from "@/components/minutas/burbuja-microfono";
 import {
   agruparPorDia,
   claveDia,
@@ -72,6 +73,8 @@ export default async function ProtectedLayout({
         paginasPermitidas={session.paginasPermitidas}
         campanita={campanita}
       />
+      {/* En todas las pantallas: tocar y hablar para dejar una minuta. */}
+      <BurbujaMicrofono />
     </div>
   );
 }

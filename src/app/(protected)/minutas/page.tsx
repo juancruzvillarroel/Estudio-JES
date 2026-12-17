@@ -1,8 +1,6 @@
-import Link from "next/link";
-import { Plus } from "lucide-react";
 import { prisma } from "@/lib/db";
 import { verifySession } from "@/lib/dal";
-import { buttonVariants } from "@/components/ui/button";
+import { diaHoyArgentina } from "@/lib/facturas";
 import { LineaTiempoMinutas } from "@/components/minutas/linea-tiempo-minutas";
 import { mapMinuta, minutaInclude } from "@/lib/minutas";
 
@@ -27,27 +25,18 @@ export default async function MinutasPage({
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex flex-col gap-3 border-b border-neutral-800 pb-4 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h1 className="text-3xl font-semibold tracking-tight">Minutas de obra</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Avances, decisiones y pendientes de cada visita, día por día.
-          </p>
-        </div>
-        <Link
-          href={obra ? `/minutas/nueva?obra=${obra}` : "/minutas/nueva"}
-          className={buttonVariants({ className: "h-11 px-4 text-base sm:h-9 sm:text-sm" })}
-        >
-          <Plus />
-          Nueva minuta
-        </Link>
+      <div className="border-b border-neutral-800 pb-4">
+        <h1 className="text-3xl font-semibold tracking-tight">Minutas de obra</h1>
+        <p className="mt-1 text-sm text-muted-foreground">
+          La agenda de cada obra, día por día, y las decisiones que se van tomando.
+        </p>
       </div>
 
       <LineaTiempoMinutas
         minutas={minutasRaw.map(mapMinuta)}
-        mostrarObra
         obras={obras}
         obraInicial={obra && obras.some((o) => o.id === obra) ? obra : null}
+        hoy={diaHoyArgentina()}
         usuarioId={session.userId}
         esAdmin={session.esAdmin}
       />

@@ -125,7 +125,7 @@ export default async function ProyectoDetallePage({
     itemsComputados,
     minutasTotal,
     ultimaMinuta,
-    pendientesMinutas,
+    decisionesMinutas,
   ] = await Promise.all([
       prisma.proyecto.findUnique({ where: { id } }),
       prisma.pedido.findMany({
@@ -192,14 +192,14 @@ export default async function ProyectoDetallePage({
         where: { proyectoId: id, seccion: { esComputos2: true }, mediciones: { some: {} } },
       }),
       // Para la tarjeta de Minutas: cuántas hay, de cuándo es la última y
-      // cuántos pendientes se anotaron en total.
+      // cuántas son decisiones, que es lo que no hay que perder de vista.
       prisma.minuta.count({ where: { proyectoId: id } }),
       prisma.minuta.findFirst({
         where: { proyectoId: id },
         orderBy: { fecha: "desc" },
         select: { fecha: true },
       }),
-      prisma.minutaPunto.count({ where: { tipo: "PENDIENTE", minuta: { proyectoId: id } } }),
+      prisma.minuta.count({ where: { proyectoId: id, categoria: { not: "OBRA" } } }),
     ]);
 
   if (!proyecto) {
@@ -392,8 +392,8 @@ export default async function ProyectoDetallePage({
         ...(ultimaMinuta
           ? [{ etiqueta: "Última", valor: formatFecha(ultimaMinuta.fecha) }]
           : []),
-        ...(pendientesMinutas > 0
-          ? [{ etiqueta: "Pendientes anotados", valor: String(pendientesMinutas) }]
+        ...(decisionesMinutas > 0
+          ? [{ etiqueta: "Decisiones", valor: String(decisionesMinutas) }]
           : []),
       ],
     },

@@ -1620,38 +1620,38 @@ model ComputoSubItemMedicion {
 }
 
 // ---------------------------------------------------------------------------
-// Minutas de obra: lo que el equipo cuenta al salir de una visita (por audio o
-// por escrito), ordenado en puntos con fecha. Es la "agenda" de cada obra: un
-// punteado de avances, decisiones y pendientes que se lee del más nuevo al más
-// viejo.
+// Minutas de obra: la "agenda" de cada obra, un punteado con fecha que se lee
+// del más nuevo al más viejo. Entran de dos maneras:
+//   - Por audio, desde la burbuja del micrófono que está en todas las
+//     pantallas: la IA reconoce la obra que se nombra y arma el punteo, y se
+//     guarda sola, sin pasos intermedios.
+//   - A mano, desde /minutas, como una nota con obra, fecha y categoría.
 // ---------------------------------------------------------------------------
 
-// Qué clase de dato es cada renglón de la minuta. Es un enum y no un catálogo
-// editable porque cada tipo tiene su color y su lugar fijo en la pantalla (ver
-// TIPOS_PUNTO en src/lib/minutas.ts), y porque es lo que se le pide a la IA que
-// devuelva: una lista cerrada la mantiene a raya.
-enum TipoPuntoMinuta {
-  AVANCE
-  DECISION
-  PENDIENTE
-  NOTA
+// Para qué sirve la nota. La categoría existe para no perder las decisiones:
+// en /minutas se pueden filtrar y contar aparte. Las que entran por audio
+// quedan como OBRA; para no complicar el "tocar y hablar", ahí no se clasifica.
+enum CategoriaMinuta {
+  OBRA
+  DECISION_OBRA
+  DECISION_PROYECTO
 }
 
 model Minuta {
-  id            String   @id @default(cuid())
-  proyectoId    String
-  proyecto      Proyecto @relation(fields: [proyectoId], references: [id], onDelete: Cascade)
+  id            String          @id @default(cuid())
+  // Null cuando la IA no pudo reconocer la obra en el audio. Se deja guardada
+  // igual (lo dictado no se pierde) y se asigna a mano desde /minutas.
+  proyectoId    String?
+  proyecto      Proyecto?       @relation(fields: [proyectoId], references: [id], onDelete: Cascade)
   // Día de la visita, guardado al mediodía UTC como el resto de las fechas de
-  // calendario del sistema. No es `createdAt`: el audio de la visita del
-  // viernes se puede cargar el lunes.
+  // calendario del sistema. Por audio es el día en que se grabó; a mano se
+  // propone el de hoy y se puede cambiar.
   fecha         DateTime
-  // Renglón corto que encabeza la minuta en la línea de tiempo ("Hormigonado
-  // de la losa del 3er piso"). Lo propone la IA y se puede corregir.
-  titulo        String
-  // Lo que se escribió o la transcripción del audio, tal cual. Queda como
-  // respaldo de los puntos: si la IA resumió mal algo, el original está acá.
+  categoria     CategoriaMinuta @default(OBRA)
+  // La transcripción del audio, tal cual. Queda como respaldo del punteo: si
+  // la IA resumió mal algo, el original está acá. Null en las notas a mano.
   textoOriginal String?
-  // El audio grabado, en Vercel Blob. Null en las minutas escritas.
+  // El audio grabado, en Vercel Blob. Null en las notas a mano.
   audioUrl      String?
   // Quién la cargó. SetNull para no perder la minuta si se da de baja al
   // usuario: la historia de la obra vale más que saber quién la escribió.
@@ -1665,13 +1665,13 @@ model Minuta {
   @@index([proyectoId, fecha])
 }
 
+// Cada renglón del punteo. Sin tipo: el punteo es una lista simple.
 model MinutaPunto {
-  id       String          @id @default(cuid())
+  id       String @id @default(cuid())
   minutaId String
-  minuta   Minuta          @relation(fields: [minutaId], references: [id], onDelete: Cascade)
-  tipo     TipoPuntoMinuta
+  minuta   Minuta @relation(fields: [minutaId], references: [id], onDelete: Cascade)
   texto    String
-  orden    Int             @default(0)
+  orden    Int    @default(0)
 
   @@index([minutaId])
 }

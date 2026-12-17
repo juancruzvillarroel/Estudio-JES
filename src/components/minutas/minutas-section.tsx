@@ -1,8 +1,6 @@
-import Link from "next/link";
-import { Plus } from "lucide-react";
 import { prisma } from "@/lib/db";
 import { verifySession } from "@/lib/dal";
-import { buttonVariants } from "@/components/ui/button";
+import { diaHoyArgentina } from "@/lib/facturas";
 import { mapMinuta, minutaInclude } from "@/lib/minutas";
 import { LineaTiempoMinutas } from "./linea-tiempo-minutas";
 
@@ -18,22 +16,15 @@ export async function MinutasSection({ proyectoId }: { proyectoId: string }) {
   ]);
 
   return (
-    <div className="flex flex-col gap-4">
-      {/* La carga va a la pantalla del asistente y no a un diálogo: en el
-          celular, grabar y revisar los puntos necesita la pantalla entera. */}
-      <Link
-        href={`/minutas/nueva?obra=${proyectoId}`}
-        className={buttonVariants({ className: "h-11 self-start px-4 text-base sm:h-9 sm:text-sm" })}
-      >
-        <Plus />
-        Nueva minuta
-      </Link>
-      <LineaTiempoMinutas
-        minutas={minutasRaw.map(mapMinuta)}
-        mostrarObra={false}
-        usuarioId={session.userId}
-        esAdmin={session.esAdmin}
-      />
-    </div>
+    <LineaTiempoMinutas
+      minutas={minutasRaw.map(mapMinuta)}
+      // La única obra posible es esta: la nota va directo acá y no hay nada
+      // que asignar.
+      obras={[]}
+      obraFija={proyectoId}
+      hoy={diaHoyArgentina()}
+      usuarioId={session.userId}
+      esAdmin={session.esAdmin}
+    />
   );
 }
