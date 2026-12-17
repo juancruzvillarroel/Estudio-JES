@@ -1,7 +1,6 @@
 "use client";
 
 import { Download } from "lucide-react";
-import * as XLSX from "xlsx";
 import { Button } from "@/components/ui/button";
 import { ESTADO_CONFIG } from "@/components/pedidos/estado-badge";
 import { formatFecha, formatNumeroPedido } from "@/lib/utils";
@@ -14,7 +13,11 @@ export function ExportarCuentaCorrienteBoton({
   movimientos: Movimiento[];
   proveedorNombre: string;
 }) {
-  const exportarExcel = () => {
+  const exportarExcel = async () => {
+    // La librería de Excel pesa unos 400 KB y solo hace falta al tocar el
+    // botón: importada arriba se bajaba entera cada vez que se abría un
+    // proveedor, que en el celular se notaba.
+    const XLSX = await import("xlsx");
     const rows = movimientos.flatMap((mov) =>
       mov.items.map((item) => ({
         Fecha: formatFecha(mov.fecha),

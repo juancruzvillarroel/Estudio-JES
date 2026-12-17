@@ -55,7 +55,9 @@ export default async function ProtectedLayout({
         proyectos={proyectos}
         campanita={campanita}
       />
-      <main className="min-w-0 flex-1 pb-20 md:ml-56 md:pb-0">
+      {/* `pt-14` en el celular: deja lugar a la franja fija de arriba con el
+          menú de tres rayitas (ver MobileNav). */}
+      <main className="min-w-0 flex-1 pt-14 md:ml-56 md:pt-0">
         {/* Sin ancho máximo: el contenido usa toda la pantalla y el margen es
             solo el aire del padding, que crece con el viewport. Había un
             max-w-5xl acá que dejaba dos franjas blancas enormes en cualquier
@@ -64,6 +66,8 @@ export default async function ProtectedLayout({
         <div className="p-4 md:px-8 md:py-8 2xl:px-12">{children}</div>
       </main>
       <MobileNav
+        nombre={session.nombre}
+        proyectos={proyectos}
         esAdmin={session.esAdmin}
         paginasPermitidas={session.paginasPermitidas}
         campanita={campanita}

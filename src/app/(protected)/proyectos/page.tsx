@@ -1,3 +1,4 @@
+import Image from "next/image";
 import Link from "next/link";
 import { Plus } from "lucide-react";
 import { prisma } from "@/lib/db";
@@ -50,12 +51,20 @@ export default async function ProyectosPage() {
               <Link key={p.id} href={`/proyectos/${p.id}`}>
                 <Card size="sm" className="h-full overflow-hidden pt-0 transition-colors hover:bg-muted/50">
                   {p.imagenUrl ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                      src={p.imagenUrl}
-                      alt={p.nombre}
-                      className="h-40 w-full object-cover"
-                    />
+                    // next/image y no un <img>: las portadas se suben como salen
+                    // del celular (algunas pesan 3 MB) y la lista bajaba más de
+                    // 6 MB de fotos para mostrarlas a 160 px de alto. Así llega
+                    // una versión del ancho de la tarjeta, y las de más abajo
+                    // recién cuando se acercan a la pantalla.
+                    <div className="relative h-40 w-full">
+                      <Image
+                        src={p.imagenUrl}
+                        alt={p.nombre}
+                        fill
+                        sizes="(min-width: 1024px) 33vw, (min-width: 640px) 50vw, 100vw"
+                        className="object-cover"
+                      />
+                    </div>
                   ) : (
                     <div className="flex h-40 w-full items-center justify-center rounded-t-xl bg-muted text-sm text-muted-foreground">
                       Sin imagen

@@ -43,7 +43,7 @@ export function Campanita({
   sinLeer: number;
   /** Los eventos de hoy que le tocan a esta persona. */
   hoy: EventoOpcion[];
-  /** En la barra lateral (fondo negro) o en la barra de abajo del celular. */
+  /** En la barra lateral (fondo negro) o en la franja de arriba del celular. */
   variante: "lateral" | "movil";
 }) {
   const [abierta, setAbierta] = useState(false);
@@ -75,7 +75,7 @@ export function Campanita({
           "relative flex items-center justify-center",
           variante === "lateral"
             ? "rounded-md p-1.5 text-neutral-300 hover:bg-neutral-800 hover:text-white"
-            : "flex-1 py-[19px] text-white/50"
+            : "h-10 w-10 rounded-md text-white hover:bg-neutral-800"
         )}
       >
         <Bell className={variante === "lateral" ? "h-5 w-5" : "h-6 w-6"} />
@@ -83,7 +83,7 @@ export function Campanita({
           <span
             className={cn(
               "absolute flex h-4 min-w-4 items-center justify-center rounded-full bg-error px-1 text-[10px] font-semibold text-white",
-              variante === "lateral" ? "-top-0.5 -right-0.5" : "top-3 right-1/2 translate-x-4"
+              variante === "lateral" ? "-top-0.5 -right-0.5" : "top-0.5 right-0.5"
             )}
           >
             {sinLeer > 9 ? "9+" : sinLeer}
@@ -91,9 +91,9 @@ export function Campanita({
         )}
       </PopoverTrigger>
       <PopoverContent
-        side={variante === "lateral" ? "right" : "top"}
-        align={variante === "lateral" ? "start" : "center"}
-        className="flex max-h-[70vh] w-80 flex-col gap-3 overflow-y-auto"
+        side={variante === "lateral" ? "right" : "bottom"}
+        align={variante === "lateral" ? "start" : "end"}
+        className="flex max-h-[70vh] w-80 max-w-[calc(100vw-2rem)] flex-col gap-3 overflow-y-auto"
       >
         <section className="flex flex-col gap-1.5">
           <div className="flex items-center justify-between">
