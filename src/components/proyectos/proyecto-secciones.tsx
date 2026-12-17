@@ -8,6 +8,7 @@ import {
   FileText,
   Landmark,
   ListChecks,
+  NotebookPen,
   Ruler,
   Wallet,
   type LucideIcon,
@@ -36,6 +37,7 @@ export type ResumenSeccion = {
 export type ResumenProyecto = {
   movimientos: ResumenSeccion;
   tareas: ResumenSeccion;
+  minutas: ResumenSeccion;
   municipal: ResumenSeccion;
   documentacion: ResumenSeccion;
   /** El cómputo de la obra: las grillas de "Cómputos 2" (ver ComputoSection2). */
@@ -47,6 +49,7 @@ export type ResumenProyecto = {
 type ClaveSeccion =
   | "movimientos"
   | "tareas"
+  | "minutas"
   | "municipal"
   | "documentacion"
   | "computo"
@@ -84,10 +87,11 @@ const RELIEVE = "bg-gradient-to-br from-foreground/[0.07] via-transparent to-tra
  * Cuántas de las 6 columnas de la grilla ocupa cada tarjeta, elegido para que
  * ninguna fila quede a medio llenar.
  *
- * Las secciones son 7, o 6 cuando el usuario no tiene permiso de Flujo de
+ * Las secciones son 8, o 7 cuando el usuario no tiene permiso de Flujo de
  * fondos. Con la grilla de 3 columnas que había antes, un total impar dejaba
  * una fila con un hueco al costado. Ahora:
  *
+ *   8 → dos filas de 3 (2 columnas cada una) y abajo 2 más anchas (3 columnas)
  *   7 → dos filas de 3 (2 columnas cada una) y la última sola, a todo lo ancho
  *   6 → dos filas de 3 (2 columnas cada una)
  *   5 → 3 arriba (2 columnas cada una) y 2 abajo más anchas (3 columnas)
@@ -100,7 +104,11 @@ const RELIEVE = "bg-gradient-to-br from-foreground/[0.07] via-transparent to-tra
 function spanTarjeta(indice: number, total: number) {
   const enDosColumnas = total % 2 === 1 && indice === total - 1 ? "sm:col-span-2" : "";
   const enSeisColumnas =
-    total === 7
+    total === 8
+      ? indice < 6
+        ? "lg:col-span-2"
+        : "lg:col-span-3"
+      : total === 7
       ? indice < 6
         ? "lg:col-span-2"
         : "lg:col-span-6"
@@ -220,6 +228,7 @@ export function ProyectoSecciones({
   resumen,
   movimientos,
   tareas,
+  minutas,
   municipal,
   documentacion,
   computo,
@@ -228,6 +237,7 @@ export function ProyectoSecciones({
   resumen: ResumenProyecto;
   movimientos: React.ReactNode;
   tareas: React.ReactNode;
+  minutas: React.ReactNode;
   municipal: React.ReactNode;
   documentacion: React.ReactNode;
   computo: React.ReactNode;
@@ -239,6 +249,7 @@ export function ProyectoSecciones({
   const contenidos: Record<ClaveSeccion, { titulo: string; nodo: React.ReactNode }> = {
     movimientos: { titulo: "Movimientos", nodo: movimientos },
     tareas: { titulo: "Tareas", nodo: tareas },
+    minutas: { titulo: "Minutas de obra", nodo: minutas },
     municipal: { titulo: "Municipal", nodo: municipal },
     documentacion: { titulo: "Documentación", nodo: documentacion },
     computo: { titulo: "Cómputo", nodo: computo },
@@ -287,6 +298,15 @@ export function ProyectoSecciones({
       descripcion: "Pendientes de la obra",
       icono: ListChecks,
       resumen: resumen.tareas,
+    },
+    // Al lado de Tareas porque es lo otro que se consulta seguido: qué pasó
+    // en la última visita y qué quedó pendiente.
+    {
+      clave: "minutas",
+      titulo: "Minutas",
+      descripcion: "Avances y decisiones de cada visita",
+      icono: NotebookPen,
+      resumen: resumen.minutas,
     },
     {
       clave: "municipal",

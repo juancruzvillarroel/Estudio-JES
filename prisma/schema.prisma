@@ -88,6 +88,8 @@ model User {
   eventosCreados   Evento[]             @relation("EventoCreadoPor")
   eventosParticipa EventoParticipante[]
   notificaciones   Notificacion[]
+
+  minutas Minuta[] @relation("MinutaAutor")
 }
 
 // ---------------------------------------------------------------------------
@@ -248,6 +250,7 @@ model Proyecto {
   computoSecciones ComputoSeccion[]
   computoFechas    ComputoFecha[]
   eventos          Evento[]
+  minutas          Minuta[]
 }
 
 // Catálogo de categorías de la pestaña "Municipal": igual que
@@ -1614,4 +1617,61 @@ model ComputoSubItemMedicion {
   @@index([subItemId])
   @@index([nivelId])
   @@index([filaExtraId])
+}
+
+// ---------------------------------------------------------------------------
+// Minutas de obra: lo que el equipo cuenta al salir de una visita (por audio o
+// por escrito), ordenado en puntos con fecha. Es la "agenda" de cada obra: un
+// punteado de avances, decisiones y pendientes que se lee del más nuevo al más
+// viejo.
+// ---------------------------------------------------------------------------
+
+// Qué clase de dato es cada renglón de la minuta. Es un enum y no un catálogo
+// editable porque cada tipo tiene su color y su lugar fijo en la pantalla (ver
+// TIPOS_PUNTO en src/lib/minutas.ts), y porque es lo que se le pide a la IA que
+// devuelva: una lista cerrada la mantiene a raya.
+enum TipoPuntoMinuta {
+  AVANCE
+  DECISION
+  PENDIENTE
+  NOTA
+}
+
+model Minuta {
+  id            String   @id @default(cuid())
+  proyectoId    String
+  proyecto      Proyecto @relation(fields: [proyectoId], references: [id], onDelete: Cascade)
+  // Día de la visita, guardado al mediodía UTC como el resto de las fechas de
+  // calendario del sistema. No es `createdAt`: el audio de la visita del
+  // viernes se puede cargar el lunes.
+  fecha         DateTime
+  // Renglón corto que encabeza la minuta en la línea de tiempo ("Hormigonado
+  // de la losa del 3er piso"). Lo propone la IA y se puede corregir.
+  titulo        String
+  // Lo que se escribió o la transcripción del audio, tal cual. Queda como
+  // respaldo de los puntos: si la IA resumió mal algo, el original está acá.
+  textoOriginal String?
+  // El audio grabado, en Vercel Blob. Null en las minutas escritas.
+  audioUrl      String?
+  // Quién la cargó. SetNull para no perder la minuta si se da de baja al
+  // usuario: la historia de la obra vale más que saber quién la escribió.
+  autorId       String?
+  autor         User?    @relation("MinutaAutor", fields: [autorId], references: [id], onDelete: SetNull)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  puntos MinutaPunto[]
+
+  @@index([proyectoId, fecha])
+}
+
+model MinutaPunto {
+  id       String          @id @default(cuid())
+  minutaId String
+  minuta   Minuta          @relation(fields: [minutaId], references: [id], onDelete: Cascade)
+  tipo     TipoPuntoMinuta
+  texto    String
+  orden    Int             @default(0)
+
+  @@index([minutaId])
 }
