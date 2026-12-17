@@ -1,3 +1,5 @@
+import { Suspense } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
@@ -15,18 +17,9 @@ import { MunicipalSection } from "@/components/municipal/municipal-section";
 import { ComputoSection2 } from "@/components/computos/computo-section-2";
 import { DocumentacionSection } from "@/components/documentacion/documentacion-section";
 import { TareasSection } from "@/components/tareas/tareas-section";
-import { FlujoFondosSection } from "@/components/flujo-fondos/flujo-fondos-section";
-import {
-  movimientoFondoInclude,
-  mapMovimientoFondo,
-  mapProyectoInversor,
-  mapMedioPago,
-  mapUnidadProyecto,
-} from "@/lib/flujo-fondos";
+import { FlujoFondosSeccionServidor } from "@/components/flujo-fondos/flujo-fondos-seccion-servidor";
+import { SeccionCargando } from "@/components/proyectos/seccion-cargando";
 import { mapNivel } from "@/lib/niveles";
-import { ventaInclude, mapVenta } from "@/lib/ventas";
-import { facturaInclude, mapFactura, diaHoyArgentina } from "@/lib/facturas";
-import { mapPresupuestoItem } from "@/lib/presupuesto";
 import { capitalizarOracion, formatFecha, formatNumeroPedido } from "@/lib/utils";
 
 const ESTADO_LABELS = {
@@ -116,16 +109,8 @@ export default async function ProyectoDetallePage({
     proyecto,
     pedidos,
     entregas,
-    rubros,
-    proveedoresFondo,
-    asignacionesRaw,
-    movimientosRaw,
-    mediosPagoRaw,
-    unidadesRaw,
+    movimientosFondoRaw,
     nivelesRaw,
-    ventasRaw,
-    presupuestoRaw,
-    facturasRaw,
     tareasPendientes,
     tareasEnRevision,
     tareasCompletadas,
@@ -150,55 +135,20 @@ export default async function ProyectoDetallePage({
           items: { include: { pedidoItem: { include: { material: true } } } },
         },
       }),
-      tieneFlujoFondos
-        ? prisma.rubro.findMany({
-            orderBy: { orden: "asc" },
-            include: { subrubros: { orderBy: { orden: "asc" } } },
-          })
-        : Promise.resolve([]),
-      tieneFlujoFondos
-        ? prisma.proveedor.findMany({
-            orderBy: { nombre: "asc" },
-            select: { id: true, nombre: true, rubros: { select: { id: true } } },
-          })
-        : Promise.resolve([]),
-      tieneFlujoFondos
-        ? prisma.proyectoInversor.findMany({ where: { proyectoId: id } })
-        : Promise.resolve([]),
+      // Para el saldo de la tarjeta de Flujo de fondos alcanzan cuatro campos de
+      // cada movimiento. El resto de la sección (facturas, ventas, presupuesto…)
+      // lo trae `FlujoFondosSeccionServidor` por su cuenta, detrás de un
+      // Suspense, para que la portada no tenga que esperarlo.
       tieneFlujoFondos
         ? prisma.movimientoFondo.findMany({
             where: { proyectoId: id },
-            include: movimientoFondoInclude,
-            orderBy: { fecha: "desc" },
+            select: { tipo: true, monto: true, moneda: true, tipoCambio: true },
           })
-        : Promise.resolve([]),
-      tieneFlujoFondos
-        ? prisma.medioPago.findMany({ where: { proyectoId: id }, orderBy: { nombre: "asc" } })
-        : Promise.resolve([]),
-      tieneFlujoFondos
-        ? prisma.unidadProyecto.findMany({ where: { proyectoId: id }, orderBy: { nombre: "asc" } })
         : Promise.resolve([]),
       // Los niveles de la obra, cargados a mano desde "Editar datos". Sin
       // guardia de permisos: son un dato del proyecto, como el nombre o la
       // dirección, y los ve cualquiera que pueda ver la portada.
       prisma.nivelProyecto.findMany({ where: { proyectoId: id }, orderBy: { orden: "asc" } }),
-      tieneFlujoFondos
-        ? prisma.venta.findMany({
-            where: { proyectoId: id },
-            include: ventaInclude,
-            orderBy: { fecha: "desc" },
-          })
-        : Promise.resolve([]),
-      tieneFlujoFondos
-        ? prisma.presupuestoItem.findMany({ where: { proyectoId: id } })
-        : Promise.resolve([]),
-      tieneFlujoFondos
-        ? prisma.factura.findMany({
-            where: { proyectoId: id },
-            include: facturaInclude,
-            orderBy: { fecha: "desc" },
-          })
-        : Promise.resolve([]),
       // Conteos para las tarjetas de la portada. Van como `count` en vez de
       // traer las filas: la portada solo muestra el número.
       prisma.tarea.count({ where: { proyectoId: id, estado: "PENDIENTE" } }),
@@ -312,28 +262,6 @@ export default async function ProyectoDetallePage({
     </div>
   );
 
-  const asignaciones = asignacionesRaw.map(mapProyectoInversor);
-  const movimientosFondo = movimientosRaw.map(mapMovimientoFondo);
-  const mediosPago = mediosPagoRaw.map(mapMedioPago);
-  const unidades = unidadesRaw.map(mapUnidadProyecto);
-  const ventas = ventasRaw.map(mapVenta);
-  const presupuesto = presupuestoRaw.map(mapPresupuestoItem);
-  const facturas = facturasRaw.map(mapFactura);
-  // Lo mínimo que necesita el diálogo de factura para ofrecer los pedidos del
-  // proveedor elegido. `facturaId` viaja para no ofrecer los que ya están
-  // cubiertos por otra factura.
-  const pedidosParaFacturas = pedidos.map((p) => ({
-    id: p.id,
-    numero: p.numero,
-    proveedorId: p.proveedorId,
-    facturaId: p.facturaId,
-  }));
-  const proveedoresConRubros = proveedoresFondo.map((p) => ({
-    id: p.id,
-    nombre: p.nombre,
-    rubroIds: p.rubros.map((r) => r.id),
-  }));
-
   const movimientos: MovimientoRow[] = [
     ...pedidos.map((p) => ({
       key: `pedido-${p.id}`,
@@ -373,6 +301,12 @@ export default async function ProyectoDetallePage({
     })),
   ].sort((a, b) => b.fecha.getTime() - a.fecha.getTime());
 
+  const movimientosFondo = movimientosFondoRaw.map((m) => ({
+    tipo: m.tipo,
+    monto: Number(m.monto),
+    moneda: m.moneda,
+    tipoCambio: m.tipoCambio ? Number(m.tipoCambio) : null,
+  }));
   const aportadoUSD = sumarUSD(movimientosFondo.filter((m) => m.tipo === "APORTE"));
   const gastadoUSD = sumarUSD(movimientosFondo.filter((m) => m.tipo === "GASTO"));
 
@@ -436,6 +370,7 @@ export default async function ProyectoDetallePage({
           ? [{ etiqueta: "Faltan computar", valor: String(itemsComputo - itemsComputados) }]
           : [],
     },
+
     flujoFondos: tieneFlujoFondos
       ? {
           valor: formatUSD(saldoUSD),
@@ -458,11 +393,17 @@ export default async function ProyectoDetallePage({
       <div className="border-b border-neutral-800 pb-4">
         {proyecto.imagenUrl ? (
           <div className="relative h-64 w-full overflow-hidden rounded-xl sm:h-72">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
+            {/* Con next/image y no un <img> suelto: las fotos se suben tal como
+                salen del celular (hay portadas de 3 MB) y así el navegador
+                recibe una versión achicada al ancho de la pantalla. `priority`
+                porque es lo primero que se ve de la obra. */}
+            <Image
               src={proyecto.imagenUrl}
               alt={proyecto.nombre}
-              className="absolute inset-0 h-full w-full object-cover"
+              fill
+              priority
+              sizes="(min-width: 768px) calc(100vw - 14rem), 100vw"
+              className="object-cover"
             />
             <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/15 to-transparent" />
             {/* Los botones van abajo, al lado del nombre, y no arriba en su
@@ -585,41 +526,49 @@ export default async function ProyectoDetallePage({
             </Accordion>
           )
         }
-        tareas={<TareasSection proyectoId={proyecto.id} />}
-        municipal={<MunicipalSection proyectoId={proyecto.id} />}
-        documentacion={<DocumentacionSection proyectoId={proyecto.id} />}
+        // Cada sección consulta la base por su cuenta y va envuelta en su propio
+        // Suspense: así la portada (las tarjetas) se manda apenas están los
+        // conteos, sin esperar a las secciones, que siguen llegando por detrás
+        // mientras se mira la portada. Antes la página esperaba todo junto y en
+        // el celular cada obra tardaba en abrir. Si alguien toca una tarjeta
+        // antes de que su sección termine de llegar, ve `SeccionCargando`.
+        tareas={
+          <Suspense fallback={<SeccionCargando />}>
+            <TareasSection proyectoId={proyecto.id} />
+          </Suspense>
+        }
+        municipal={
+          <Suspense fallback={<SeccionCargando />}>
+            <MunicipalSection proyectoId={proyecto.id} />
+          </Suspense>
+        }
+        documentacion={
+          <Suspense fallback={<SeccionCargando />}>
+            <DocumentacionSection proyectoId={proyecto.id} />
+          </Suspense>
+        }
         computo={
-          <ComputoSection2 proyectoId={proyecto.id} proyectoNombre={proyecto.nombre} />
+          <Suspense fallback={<SeccionCargando />}>
+            <ComputoSection2 proyectoId={proyecto.id} proyectoNombre={proyecto.nombre} />
+          </Suspense>
         }
         flujoFondos={
           tieneFlujoFondos ? (
-            <FlujoFondosSection
-              proyectoId={proyecto.id}
-              proyectoNombre={proyecto.nombre}
-              rubros={rubros}
-              proveedores={proveedoresConRubros}
-              asignaciones={asignaciones}
-              movimientos={movimientosFondo}
-              mediosPago={mediosPago}
-              unidades={unidades}
-              ventas={ventas}
-              m2Vendibles={proyecto.m2Vendibles ? Number(proyecto.m2Vendibles) : null}
-              porcentajeHonorarios={aPorcentaje(proyecto.porcentajeHonorarios)}
-              // Se manda "AAAA-MM-DD" y no el Date: cruza a un client component,
-              // donde un Date se serializa a UTC y volvería a introducir el
-              // corrimiento de día que updateFechaObra evita guardando a mediodía.
-              fechaInicio={
-                proyecto.fechaInicio ? proyecto.fechaInicio.toISOString().slice(0, 10) : null
-              }
-              duracionMeses={proyecto.duracionMeses}
-              presupuesto={presupuesto}
-              facturas={facturas}
-              pedidos={pedidosParaFacturas}
-              // El día se resuelve acá, con el huso de Buenos Aires fijado, y no
-              // en el navegador: si cada lado calculara el suyo, la lista de
-              // vencimientos se reordenaría sola en la hidratación.
-              hoy={diaHoyArgentina()}
-            />
+            <Suspense fallback={<SeccionCargando />}>
+              <FlujoFondosSeccionServidor
+                proyectoId={proyecto.id}
+                proyectoNombre={proyecto.nombre}
+                m2Vendibles={proyecto.m2Vendibles ? Number(proyecto.m2Vendibles) : null}
+                porcentajeHonorarios={aPorcentaje(proyecto.porcentajeHonorarios)}
+                // Se manda "AAAA-MM-DD" y no el Date: cruza a un client component,
+                // donde un Date se serializa a UTC y volvería a introducir el
+                // corrimiento de día que updateFechaObra evita guardando a mediodía.
+                fechaInicio={
+                  proyecto.fechaInicio ? proyecto.fechaInicio.toISOString().slice(0, 10) : null
+                }
+                duracionMeses={proyecto.duracionMeses}
+              />
+            </Suspense>
           ) : null
         }
       />

@@ -27,13 +27,27 @@ export default async function DashboardPage() {
   const ahora = new Date();
   const ahoraEnMs = ahora.getTime();
   const hoy = claveDia(ahora);
-  const eventosRaw = await prisma.evento.findMany({
-    where: {
-      AND: [filtroEventosDe(session.userId), filtroEnDias(hoy, sumarDias(hoy, DIAS_AGENDA))],
-    },
-    include: eventoInclude,
-    orderBy: { inicio: "asc" },
-  });
+  // Las dos consultas van juntas y no una detrás de la otra: no dependen entre
+  // sí, y en serie el Inicio pagaba dos viajes a la base en vez de uno.
+  const [eventosRaw, proyectos] = await Promise.all([
+    prisma.evento.findMany({
+      where: {
+        AND: [filtroEventosDe(session.userId), filtroEnDias(hoy, sumarDias(hoy, DIAS_AGENDA))],
+      },
+      include: eventoInclude,
+      orderBy: { inicio: "asc" },
+    }),
+    prisma.proyecto.findMany({
+      where: { estado: "ACTIVO" },
+      include: {
+        pedidos: {
+          where: { estado: { in: ["PENDIENTE", "PARCIAL"] } },
+          include: { proveedor: true, items: { include: { material: true } } },
+        },
+      },
+      orderBy: { nombre: "asc" },
+    }),
+  ]);
   // Un evento sin hora de fin se sigue mostrando hasta una hora después de
   // empezar: un llenado de las 8 no desaparece del Inicio a las 8 y un minuto.
   const haceUnaHora = new Date(ahoraEnMs - 60 * 60 * 1000).toISOString();
@@ -53,16 +67,6 @@ export default async function DashboardPage() {
     if (nuevos.length > 0) porDia.set(dia, nuevos);
   }
 
-  const proyectos = await prisma.proyecto.findMany({
-    where: { estado: "ACTIVO" },
-    include: {
-      pedidos: {
-        where: { estado: { in: ["PENDIENTE", "PARCIAL"] } },
-        include: { proveedor: true, items: { include: { material: true } } },
-      },
-    },
-    orderBy: { nombre: "asc" },
-  });
 
   const resumenes = proyectos.map((proyecto) => {
     const pendientes = proyecto.pedidos.filter((p) => p.estado === "PENDIENTE").length;
@@ -124,7 +128,11 @@ export default async function DashboardPage() {
         ) : (
           <div className="grid gap-4 lg:grid-cols-2">
             {[...porDia.entries()].map(([dia, eventos]) => (
-              <div key={dia} className="flex flex-col gap-1.5">
+              // `min-w-0`: en la grilla, sin esto la columna se estira al largo
+              // del renglón más largo (un "Del 14 de diciembre al 20 de
+              // diciembre") y en el celular la página se corría de costado en
+              // vez de recortar el título con puntos suspensivos.
+              <div key={dia} className="flex min-w-0 flex-col gap-1.5">
                 <p
                   className={
                     dia === hoy
