@@ -1042,7 +1042,7 @@ export function parseMedida(texto: string): number | null {
 }
 
 // ---------------------------------------------------------------------------
-// Fórmulas en las celdas (Albañilería y Estructura de Cómputos 2)
+// Fórmulas en las celdas (todos los rubros)
 // ---------------------------------------------------------------------------
 //
 // Una celda que se completa a mano, o un renglón de su detalle, puede
@@ -1054,7 +1054,8 @@ export function parseMedida(texto: string): number | null {
 // y la cuenta que da su número.
 //
 // Los sub ítems no tienen descripción, así que ahí la fórmula se resuelve
-// pero no se guarda: queda sólo el resultado.
+// pero no se guarda: queda sólo el resultado. Lo mismo en las barras y los
+// kilos del hierro, que se guardan convertidos a metros.
 //
 // No hay referencias a otras celdas: sólo números, + - * / y paréntesis.
 
@@ -1156,20 +1157,6 @@ export function formulaATexto(formula: string) {
  */
 export function normalizarFormula(texto: string) {
   return texto.trim().replace(/^=/, "").replace(/\s+/g, "").replace(/\./g, ",");
-}
-
-/**
- * ¿Las celdas de este rubro aceptan fórmulas? Sólo Albañilería y
- * Estructura, y sólo en Cómputos 2. Se compara sin tildes ni mayúsculas
- * porque el nombre del rubro se carga a mano.
- */
-export function aceptaFormulas(rubroNombre: string, esComputos2: boolean) {
-  if (!esComputos2) return false;
-  const nombre = rubroNombre
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toUpperCase();
-  return nombre.includes("ALBANILERIA") || nombre.includes("ESTRUCTURA");
 }
 
 /** El texto con el que arranca una celda de medida. Vacío si no hay valor. */

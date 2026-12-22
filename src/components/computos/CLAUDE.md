@@ -40,6 +40,10 @@ proyecto, en la tarjeta "Cómputo".
   medición leída en la unidad de compra, no un ítem derivado aparte.
 - Desperdicio: `null` significa "sin cargar" y `0` significa "no lleva". No son lo mismo.
 - Los niveles con repeticiones (planta tipo ×4) multiplican sus filas: ver `parcialMedicion`.
+- **Fórmulas**: toda celda que se escribe a mano, en cualquier rubro, acepta una cuenta que
+  empiece con "=" ("=3,5*2,8"). Se guarda el resultado en `cantidad` y la cuenta en
+  `formula`. En sub ítems y en barras/kg de hierro queda solo el resultado. Ver
+  `evaluarFormula`.
 - Ningún total se guarda: todo sale de `calcularTotales` / `totalItem`.
 - **Cómputos 2** (`ComputoSeccion.esComputos2`): nació como una grilla paralela a la de
   siempre. En noviembre de 2026 se borró el cómputo viejo (todas las secciones con

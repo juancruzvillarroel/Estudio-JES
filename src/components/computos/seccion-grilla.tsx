@@ -103,8 +103,8 @@ type Fila = { clave: ClaveFila; nombre: string };
 type CeldaAbierta = { itemId: string; filaKey: string };
 
 /**
- * El estado de una celda que se escribe a mano y puede llevar una fórmula
- * (Albañilería de Cómputos 2, ver `aceptaFormulas`).
+ * El estado de una celda que se escribe a mano y puede llevar una fórmula. Vale
+ * para las celdas de todos los rubros.
  *
  * Quieta muestra el número, como cualquier celda. Con fórmula, al entrar al
  * campo cambia a la cuenta ("=3,5*2,8") para corregirla, y al salir vuelve
@@ -118,7 +118,6 @@ function useCeldaEditable({
   valor,
   editable = valor,
   formula,
-  conFormulas,
   guardarEn,
 }: {
   valor: number | null;
@@ -130,7 +129,6 @@ function useCeldaEditable({
    */
   editable?: number | null;
   formula: string | null;
-  conFormulas: boolean;
   guardarEn: (numero: number | null, formula: string | null) => Promise<boolean>;
 }) {
   // Con 2 decimales como mucho, igual que el resto de la grilla: en una planta
@@ -150,7 +148,7 @@ function useCeldaEditable({
     setGuardado(inicial);
   }
 
-  const conFormula = conFormulas && formula !== null;
+  const conFormula = formula !== null;
   const textoFormula = formula === null ? "" : formulaATexto(formula);
 
   const alEnfocar = () => {
@@ -168,7 +166,7 @@ function useCeldaEditable({
     }
     const limpio = texto.trim();
 
-    if (conFormulas && esFormula(limpio)) {
+    if (esFormula(limpio)) {
       // La misma fórmula que ya estaba: no hay nada que guardar, sólo se
       // vuelve a mostrar el resultado.
       if (conFormula && normalizarFormula(limpio) === formula) {
@@ -199,9 +197,7 @@ function useCeldaEditable({
     const numero = limpio === "" ? null : parseMedida(limpio);
     if (limpio !== "" && numero === null) {
       toast.error(
-        conFormulas
-          ? "Escribí un número mayor a 0, o una fórmula que empiece con =."
-          : "Escribí un número mayor a 0."
+        "Escribí un número mayor a 0, o una fórmula que empiece con =."
       );
       setTexto(guardado);
       return;
@@ -233,7 +229,7 @@ function useCeldaEditable({
       onFocus: alEnfocar,
       onBlur: guardar,
       onKeyDown,
-      inputMode: conFormulas ? ("text" as const) : ("decimal" as const),
+      inputMode: "text" as const,
       placeholder: "—",
       disabled: pending,
     },
@@ -275,7 +271,6 @@ function Celda({
   filaNombre,
   valor,
   formula = null,
-  conFormulas = false,
   onSaved,
 }: {
   proyectoId: string;
@@ -286,8 +281,6 @@ function Celda({
   valor: number | null;
   /** La fórmula con la que se cargó, si se cargó con una. */
   formula?: string | null;
-  /** Si esta celda acepta fórmulas (ver `aceptaFormulas`). */
-  conFormulas?: boolean;
   onSaved: (item: ItemOpcion) => void;
 }) {
   // Con un solo renglón, lo que se edita es su cantidad: la de una planta,
@@ -297,7 +290,6 @@ function Celda({
     valor,
     editable: renglones.length === 1 ? renglones[0].cantidad : valor,
     formula,
-    conFormulas,
     guardarEn: async (numero, formulaTexto) => {
       const result = await guardarCelda(proyectoId, item.id, fila, numero, formulaTexto);
       if (!result.success) {
@@ -336,7 +328,6 @@ function CeldaSubItem({
   filaNombre,
   valor,
   formula = null,
-  conFormulas = false,
   onSaved,
 }: {
   proyectoId: string;
@@ -348,8 +339,6 @@ function CeldaSubItem({
   valor: number | null;
   /** La fórmula con la que se cargó, si se cargó con una. */
   formula?: string | null;
-  /** Si esta celda acepta fórmulas (ver `aceptaFormulas`). */
-  conFormulas?: boolean;
   onSaved: (item: ItemOpcion) => void;
 }) {
   const renglones = subItemMedicionesDeFila(subItem, fila);
@@ -357,7 +346,6 @@ function CeldaSubItem({
     valor,
     editable: renglones.length === 1 ? renglones[0].cantidad : valor,
     formula,
-    conFormulas,
     guardarEn: async (numero, formulaTexto) => {
       const result = await guardarSubItemCelda(proyectoId, subItem.id, fila, numero, formulaTexto);
       if (!result.success) {
@@ -387,6 +375,10 @@ function CeldaSubItem({
  * Una celda de hierro que no se mide directamente: "barras" o "kg". Lo que
  * se tipea se convierte a metros antes de guardar —es la única unidad que
  * entiende `guardarCelda`— con la conversión del ítem.
+ *
+ * También acepta una cuenta ("=12*4"), pero acá queda sólo el resultado: lo que
+ * se guarda son metros, y la cuenta de barras o kilos al lado de un número en
+ * metros no daría.
  *
  * A diferencia de la vieja celda de hierro (que tenía los tres campos
  * apilados adentro de una sola columna), ahora cada unidad es su propia fila
@@ -432,14 +424,26 @@ function CeldaHierroConvertida({
     const limpio = texto.trim();
     if (limpio === guardado) return;
 
-    const numero = limpio === "" ? null : parseMedida(limpio);
+    const numero = esFormula(limpio)
+      ? evaluarFormula(limpio)
+      : limpio === ""
+        ? null
+        : parseMedida(limpio);
     if (limpio !== "" && numero === null) {
-      toast.error("Escribí un número mayor a 0.");
+      toast.error(
+        esFormula(limpio)
+          ? "La fórmula no se entiende o no da un número mayor a 0."
+          : "Escribí un número mayor a 0, o una fórmula que empiece con =."
+      );
       setTexto(guardado);
       return;
     }
 
-    setGuardado(limpio);
+    // Se muestra el resultado y no la cuenta: si da lo mismo que ya había, no
+    // llega un valor nuevo que la reemplace y quedaría escrita en la celda.
+    const mostrado = esFormula(limpio) ? medidaATexto(numero) : limpio;
+    setTexto(mostrado);
+    setGuardado(mostrado);
     startTransition(async () => {
       const metros = numero === null ? null : aMetros(numero);
       const result = await guardarCelda(proyectoId, item.id, fila, metros);
@@ -468,7 +472,7 @@ function CeldaHierroConvertida({
           e.currentTarget.blur();
         }
       }}
-      inputMode="decimal"
+      inputMode="text"
       placeholder="—"
       title={`${item.nombre} en ${filaNombre}, en ${unidad}`}
       aria-label={`${item.nombre} en ${filaNombre}, en ${unidad}`}
@@ -1174,12 +1178,10 @@ function AgregarSubItem({
 function lineasSubItems({
   item,
   proyectoId,
-  conFormulas,
   onItemSaved,
 }: {
   item: ItemOpcion;
   proyectoId: string;
-  conFormulas: boolean;
   onItemSaved: (item: ItemOpcion) => void;
 }): LineaItem[] {
   const lineas: LineaItem[] = item.subItems.map((subItem) => ({
@@ -1197,7 +1199,6 @@ function lineasSubItems({
           fila={fila.clave}
           filaNombre={fila.nombre}
           valor={cargado ? subItemEnFila(subItem, fila.clave) : null}
-          conFormulas={conFormulas}
           onSaved={onItemSaved}
         />
       );
@@ -1229,7 +1230,6 @@ function lineasDeItem({
   totales,
   puertas,
   mamposteria2,
-  conFormulas,
   abierta,
   onAbrir,
   onItemSaved,
@@ -1243,8 +1243,6 @@ function lineasDeItem({
    * (unidades) y los palets van redondeados para arriba en cada casillero.
    */
   mamposteria2: boolean;
-  /** Si las celdas que se escriben a mano aceptan fórmulas (ver `aceptaFormulas`). */
-  conFormulas: boolean;
   abierta: CeldaAbierta | null;
   onAbrir: (celda: CeldaAbierta | null) => void;
   onItemSaved: (item: ItemOpcion) => void;
@@ -1342,7 +1340,6 @@ function lineasDeItem({
                   const renglon = medicionesDeFila(item, fila.clave)[0];
                   return renglon ? formulaDeMedicion(renglon) : null;
                 })()}
-                conFormulas={conFormulas}
                 onSaved={onItemSaved}
               />
               {/* La flechita para abrir el detalle vive en la línea de los
@@ -1489,7 +1486,7 @@ function lineasDeItem({
     // Los sub ítems (ver `lineasSubItems`) no son exclusivos de PUERTAS: el
     // "+" para agregarlos vive en todo ítem (ver `FilaItem`), así que acá se
     // suman siempre. Si el ítem no tiene ninguno todavía, esto no agrega nada.
-    lineas.push(...lineasSubItems({ item, proyectoId, conFormulas, onItemSaved }));
+    lineas.push(...lineasSubItems({ item, proyectoId, onItemSaved }));
 
     return lineas;
   }
@@ -1569,7 +1566,6 @@ function lineasDeItem({
                 const renglon = medicionesDeFila(item, fila.clave)[0];
                 return renglon ? formulaDeMedicion(renglon) : null;
               })()}
-              conFormulas={conFormulas}
               onSaved={onItemSaved}
             />
           )}
@@ -1713,7 +1709,7 @@ function lineasDeItem({
   // Los sub ítems (ver `lineasSubItems`) no son exclusivos de PUERTAS: el "+"
   // para agregarlos vive en todo ítem (ver `FilaItem`), así que acá se suman
   // siempre. Si el ítem no tiene ninguno todavía, esto no agrega nada.
-  lineas.push(...lineasSubItems({ item, proyectoId, conFormulas, onItemSaved }));
+  lineas.push(...lineasSubItems({ item, proyectoId, onItemSaved }));
 
   return lineas;
 }
@@ -1733,7 +1729,6 @@ export function SeccionGrilla({
   onFilaExtraDeleted,
   onNivelSaved,
   onNivelDeleted,
-  conFormulas = false,
 }: {
   proyectoId: string;
   seccion: SeccionOpcion;
@@ -1754,8 +1749,6 @@ export function SeccionGrilla({
    *  y de ahí se reparte a todas las grillas que lo muestran. */
   onNivelSaved: (nivel: NivelOpcion) => void;
   onNivelDeleted: (id: string) => void;
-  /** Si las celdas que se escriben a mano aceptan fórmulas (Albañilería de Cómputos 2). */
-  conFormulas?: boolean;
 }) {
   const [renombrando, setRenombrando] = useState(false);
   const [nombre, setNombre] = useState(seccion.nombre);
@@ -2141,7 +2134,6 @@ export function SeccionGrilla({
                             totalColumnas={totalColumnas}
                             puertas={puertas}
                             mamposteria2={mamposteria2}
-                            conFormulas={conFormulas}
                             arrastrable={itemsOrdenados.length > 1}
                             abierta={abierta}
                             onAbrir={setAbierta}
@@ -2276,7 +2268,6 @@ function FilaItem({
   totalColumnas,
   puertas,
   mamposteria2,
-  conFormulas,
   arrastrable,
   abierta,
   onAbrir,
@@ -2293,7 +2284,6 @@ function FilaItem({
   /** Si esta sección es PUERTAS: cada ítem reemplaza su cantidad por sus sub ítems. */
   puertas: boolean;
   mamposteria2: boolean;
-  conFormulas: boolean;
   arrastrable: boolean;
   abierta: CeldaAbierta | null;
   onAbrir: (celda: CeldaAbierta | null) => void;
@@ -2337,7 +2327,6 @@ function FilaItem({
     totales,
     puertas,
     mamposteria2,
-    conFormulas,
     abierta,
     onAbrir,
     onItemSaved,
@@ -2584,7 +2573,6 @@ function FilaItem({
               item={item}
               fila={filaAbierta.clave}
               filaNombre={filaAbierta.nombre}
-              conFormulas={conFormulas}
               onSaved={onItemSaved}
               onCerrar={() => onAbrir(null)}
             />
@@ -2632,7 +2620,6 @@ function DetalleCelda({
   item,
   fila,
   filaNombre,
-  conFormulas,
   onSaved,
   onCerrar,
 }: {
@@ -2640,8 +2627,6 @@ function DetalleCelda({
   item: ItemOpcion;
   fila: ClaveFila;
   filaNombre: string;
-  /** Si los números de los renglones aceptan fórmulas (ver `aceptaFormulas`). */
-  conFormulas: boolean;
   onSaved: (item: ItemOpcion) => void;
   onCerrar: () => void;
 }) {
@@ -2676,7 +2661,6 @@ function DetalleCelda({
           proyectoId={proyectoId}
           item={item}
           medicion={medicion}
-          conFormulas={conFormulas}
           onSaved={onSaved}
         />
       ))}
@@ -2685,7 +2669,6 @@ function DetalleCelda({
         proyectoId={proyectoId}
         item={item}
         fila={fila}
-        conFormulas={conFormulas}
         // El primer renglón de una celda que ya tenía un número suelto se suma
         // al que había: el total no cambia de golpe, se desglosa.
         onSaved={onSaved}
@@ -2698,24 +2681,21 @@ function DetalleCelda({
 /**
  * Un renglón del desglose: descripción, número y tacho.
  *
- * Con fórmulas (ver `aceptaFormulas`) el número se comporta como una celda
- * de la grilla: quieto muestra el resultado, al entrar muestra la cuenta
+ * El número se comporta como una celda de la grilla: quieto muestra el resultado, al entrar muestra la cuenta
  * ("=3,5*2,8") para corregirla, y un número suelto encima la borra.
  */
 function RenglonDetalle({
   proyectoId,
   item,
   medicion,
-  conFormulas,
   onSaved,
 }: {
   proyectoId: string;
   item: ItemOpcion;
   medicion: MedicionOpcion;
-  conFormulas: boolean;
   onSaved: (item: ItemOpcion) => void;
 }) {
-  const conFormula = conFormulas && medicion.formula !== null;
+  const conFormula = medicion.formula !== null;
   const textoFormula = medicion.formula === null ? "" : formulaATexto(medicion.formula);
   // Quieto se lee con 2 decimales como mucho, igual que las celdas de la
   // grilla; al entrar a editarlo se ve el número tal como está guardado.
@@ -2759,7 +2739,7 @@ function RenglonDetalle({
     // número suelto encima.
     let formula: string | null = null;
     let numero: number | null;
-    if (conFormulas && esFormula(texto)) {
+    if (esFormula(texto)) {
       numero = evaluarFormula(texto);
       if (numero === null) {
         toast.error("La fórmula no se entiende o no da un número mayor a 0.");
@@ -2787,9 +2767,7 @@ function RenglonDetalle({
     }
     if (numero === null) {
       toast.error(
-        conFormulas
-          ? "Escribí un número mayor a 0, o una fórmula que empiece con =."
-          : "Escribí un número mayor a 0."
+        "Escribí un número mayor a 0, o una fórmula que empiece con =."
       );
       setValor(numeroGuardado);
       return;
@@ -2850,7 +2828,7 @@ function RenglonDetalle({
               e.currentTarget.blur();
             }
           }}
-          inputMode={conFormulas ? "text" : "decimal"}
+          inputMode="text"
           title={conFormula ? `Fórmula: ${textoFormula}` : undefined}
           aria-label="Cantidad del renglón"
           disabled={pending}
@@ -2909,14 +2887,12 @@ function RenglonNuevo({
   proyectoId,
   item,
   fila,
-  conFormulas,
   onSaved,
   onCerrar,
 }: {
   proyectoId: string;
   item: ItemOpcion;
   fila: ClaveFila;
-  conFormulas: boolean;
   onSaved: (item: ItemOpcion) => void;
   onCerrar: () => void;
 }) {
@@ -2928,7 +2904,7 @@ function RenglonNuevo({
   const agregar = () => {
     const limpio = descripcion.trim();
     const texto = valor.trim();
-    const formula = conFormulas && esFormula(texto) ? texto : null;
+    const formula = esFormula(texto) ? texto : null;
     const numero = formula !== null ? evaluarFormula(formula) : parseMedida(texto);
     if (!limpio) {
       toast.error("Poné un nombre para el renglón.");
@@ -2938,9 +2914,7 @@ function RenglonNuevo({
       toast.error(
         formula !== null
           ? "La fórmula no se entiende o no da un número mayor a 0."
-          : conFormulas
-            ? "Escribí un número mayor a 0, o una fórmula que empiece con =."
-            : "Escribí un número mayor a 0."
+          : "Escribí un número mayor a 0, o una fórmula que empiece con =."
       );
       return;
     }
@@ -2990,8 +2964,8 @@ function RenglonNuevo({
             }
             if (e.key === "Escape") onCerrar();
           }}
-          inputMode={conFormulas ? "text" : "decimal"}
-          placeholder={conFormulas ? "0,58 o =" : "0,58"}
+          inputMode="text"
+          placeholder="0,58 o ="
           aria-label="Cantidad del renglón nuevo"
           className="rounded-sm border border-input bg-background px-2 py-1 text-center text-sm tabular-nums focus:border-ring focus:outline-none"
         />
