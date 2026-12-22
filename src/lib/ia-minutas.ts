@@ -50,14 +50,46 @@ export async function procesarAudio({
     throw new ErrorAsistente("No hay ninguna IA configurada para escuchar el audio.");
   }
 
-  // La IA devuelve el id tal cual figura en la lista; si inventa uno o no
-  // reconoce la obra, la minuta queda sin obra para asignarla a mano.
-  const proyectoId = obras.some((o) => o.id === resultado.obra) ? resultado.obra : null;
+  const proyectoId = elegirObra(obras, resultado.transcripcion, resultado.obra);
   const puntos = resultado.puntos.map((p) => p.trim().replace(/^[-•*]\s*/, "")).filter(Boolean);
   if (!resultado.transcripcion.trim() && puntos.length === 0) {
     throw new ErrorAsistente("No se escuchó nada en el audio.");
   }
   return { proyectoId, transcripcion: resultado.transcripcion.trim(), puntos };
+}
+
+/** Minúsculas y sin tildes, para comparar nombres de obras con lo dictado. */
+function normalizar(texto: string) {
+  return texto
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase();
+}
+
+/**
+ * Decide la obra de la minuta. Primero mira el texto: si en lo dictado aparece
+ * el nombre de una sola obra ("salgo de Argerich"), es esa, sin depender de la
+ * IA. Solo si no aparece ninguna, o aparecen varias, se usa lo que respondió
+ * la IA, que puede reconocer la obra por la calle u otra referencia.
+ *
+ * Es así porque pasó: con un audio largo la IA asignó Bolivia a una minuta que
+ * empezaba "Estoy saliendo de Argerich". El texto transcripto, en cambio, era
+ * correcto.
+ */
+function elegirObra(obras: ObraParaIA[], transcripcion: string, respuestaIA: string): string | null {
+  const texto = ` ${normalizar(transcripcion).replace(/[^\p{L}\p{N}]+/gu, " ")} `;
+  const nombradas = obras.filter((o) => {
+    const nombre = normalizar(o.nombre).replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+    return nombre.length >= 3 && texto.includes(` ${nombre} `);
+  });
+  if (nombradas.length === 1) return nombradas[0].id;
+
+  // La IA devuelve el nombre de la obra tal cual figura en la lista (antes
+  // devolvía el id interno, y un id largo es fácil de copiar mal).
+  const segunIA = normalizar(respuestaIA).trim();
+  if (!segunIA) return null;
+  const candidatas = nombradas.length > 1 ? nombradas : obras;
+  return candidatas.find((o) => normalizar(o.nombre).trim() === segunIA)?.id ?? null;
 }
 
 // ---------------------------------------------------------------------------
@@ -66,14 +98,14 @@ export async function procesarAudio({
 
 function instrucciones(obras: ObraParaIA[]) {
   const lista = obras
-    .map((o) => `- id "${o.id}": ${o.nombre}${o.barrio ? `, ${o.barrio}` : ""}${o.direccion ? `, ${o.direccion}` : ""}`)
+    .map((o) => `- ${o.nombre}${o.direccion ? ` (${o.direccion}${o.barrio ? `, ${o.barrio}` : ""})` : ""}`)
     .join("\n");
   return `Sos el asistente de minutas de obra de un estudio de arquitectura de Buenos Aires.
 Te llega lo que un integrante del equipo dictó, normalmente al salir de una visita de obra. Tu trabajo:
 
 1. Reconocer de qué obra habla. Las obras del estudio son estas (se las suele nombrar por el nombre o por la calle):
 ${lista}
-Devolvé en "obra" el id exacto de la que nombra. Si no nombra ninguna de la lista o no está claro, devolvé "".
+Devolvé en "obra" el nombre de la obra exactamente como figura al principio del renglón (por ejemplo "${obras[0]?.nombre ?? "ARGERICH"}"). Si no nombra ninguna de la lista o no está claro, devolvé "".
 
 2. Armar un punteo de lo que contó: una lista simple de renglones cortos, sin títulos ni categorías.
 - Un tema por renglón, en una oración clara en español rioplatense.

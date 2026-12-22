@@ -242,6 +242,7 @@ function TarjetaMinuta({
   onCambio: () => void;
 }) {
   const [asignando, startAsignar] = useTransition();
+  const [cambiandoObra, setCambiandoObra] = useState(false);
   const categoria = infoCategoria(minuta.categoria);
   const sinProcesar = minuta.audioUrl && minuta.puntos.length === 0;
 
@@ -252,6 +253,7 @@ function TarjetaMinuta({
       if (!r.success) toast.error(r.error);
       else {
         toast.success(`Asignada a ${r.item.proyectoNombre}.`);
+        setCambiandoObra(false);
         onCambio();
       }
     });
@@ -264,25 +266,44 @@ function TarjetaMinuta({
 
       <header className="flex items-start gap-2">
         <div className="flex min-w-0 flex-1 flex-col gap-1">
+          {/* La obra se puede asignar (si la IA no la reconoció) o cambiar (si
+              la reconoció mal) con el mismo selector. Con obra, se ve como
+              texto y el selector aparece al tocar "cambiar". */}
           {mostrarObra &&
-            (minuta.proyectoId ? (
-              <p className="text-xs font-semibold tracking-wide uppercase">{minuta.proyectoNombre}</p>
+            (minuta.proyectoId && !cambiandoObra ? (
+              <p className="flex items-baseline gap-2 text-xs font-semibold tracking-wide uppercase">
+                {minuta.proyectoNombre}
+                <button
+                  type="button"
+                  onClick={() => setCambiandoObra(true)}
+                  className="font-normal tracking-normal text-muted-foreground normal-case underline-offset-2 hover:underline"
+                >
+                  cambiar
+                </button>
+              </p>
             ) : (
               <select
                 defaultValue=""
                 disabled={asignando}
                 onChange={(e) => asignar(e.target.value)}
+                onBlur={() => setCambiandoObra(false)}
+                autoFocus={cambiandoObra}
                 aria-label="Asignar obra"
-                className="h-8 max-w-56 rounded-lg border border-warning/50 bg-warning/10 px-2 text-sm text-warning"
+                className={cn(
+                  "h-8 max-w-56 rounded-lg border px-2 text-sm",
+                  minuta.proyectoId ? "border-input bg-background" : "border-warning/50 bg-warning/10 text-warning"
+                )}
               >
                 <option value="" disabled>
-                  Sin obra · asignar…
+                  {minuta.proyectoId ? "Elegí la obra correcta…" : "Sin obra · asignar…"}
                 </option>
-                {obras.map((o) => (
-                  <option key={o.id} value={o.id}>
-                    {o.nombre}
-                  </option>
-                ))}
+                {obras
+                  .filter((o) => o.id !== minuta.proyectoId)
+                  .map((o) => (
+                    <option key={o.id} value={o.id}>
+                      {o.nombre}
+                    </option>
+                  ))}
               </select>
             ))}
           <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
