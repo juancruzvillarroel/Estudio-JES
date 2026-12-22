@@ -45,6 +45,8 @@ const ladrillo = (nombre: string, porBulto: number): ItemPlantilla => ({
 });
 
 const m2 = (nombre: string): ItemPlantilla => ({ nombre, unidad: "M2" });
+/** Revoque: lleva el mismo 10% de desperdicio que la mampostería, pero no se compra en palets. */
+const revoque = (nombre: string): ItemPlantilla => ({ nombre, unidad: "M2", desperdicio: 10 });
 const m3 = (nombre: string): ItemPlantilla => ({ nombre, unidad: "M3" });
 const ml = (nombre: string): ItemPlantilla => ({ nombre, unidad: "ML" });
 
@@ -75,11 +77,11 @@ export const PLANTILLA_COMPUTOS2: SeccionPlantilla[] = [
     tipo: "MATERIALES",
     nombre: "REVOQUES",
     items: [
-      m2("Revoque Interior"),
-      m2("Revoque Exterior 3 en 1"),
-      m2("Revoque Bajo Revestimiento"),
-      m2("Revoque Proyectado Medianera"),
-      m2("Revoque Caja de Escaleras"),
+      revoque("Revoque Interior"),
+      revoque("Revoque Exterior 3 en 1"),
+      revoque("Revoque Bajo Revestimiento"),
+      revoque("Revoque Proyectado Medianera"),
+      revoque("Revoque Caja de Escaleras"),
     ],
   },
   {
