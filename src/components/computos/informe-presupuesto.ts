@@ -20,6 +20,9 @@
 
 import {
   cantidadFinalCompra,
+  esPlacaDeCielorraso,
+  materialesDeCielorraso,
+  necesidadCielorraso,
   esSeccionPuertas,
   formatCantidad,
   TIPO_COMPUTO_LABEL,
@@ -118,6 +121,35 @@ function filaTotalPuertas(seccion: SeccionPresupuesto, datos: DatosInformePresup
     </tr>`;
 }
 
+/**
+ * Los materiales de las placas de cielorraso, sumados entre todos los tipos de
+ * placa: al corralón se le pide un solo renglón de montantes, no uno por cada
+ * color de placa. Se suman los m² y las soleras (con su desperdicio) y recién ahí se
+ * redondea, para no pedir una barra de más por tipo.
+ */
+function filasMaterialesCielorraso(seccion: SeccionPresupuesto, datos: DatosInformePresupuesto) {
+  const placas = seccion.items.filter((i) => esPlacaDeCielorraso(seccion, i));
+  if (placas.length === 0) return "";
+  const necesidad = placas
+    .map((i) => necesidadCielorraso(i, datos.totales))
+    .reduce((acc, n) => ({ m2: acc.m2 + n.m2, mlSolera: acc.mlSolera + n.mlSolera }), {
+      m2: 0,
+      mlSolera: 0,
+    });
+  return materialesDeCielorraso(necesidad)
+    .map(
+      (material) => `
+    <tr>
+      <td class="item-nombre">${esc(material.nombre)}</td>
+      <td class="num">${esc(necesidad.m2 === 0 ? "—" : formatCantidad(material.cantidad))}</td>
+      <td class="unidad">${esc(material.unidad)}</td>
+      <td class="precio"></td>
+      <td class="precio"></td>
+    </tr>`
+    )
+    .join("");
+}
+
 function tablaSeccion(seccion: SeccionPresupuesto, datos: DatosInformePresupuesto) {
   const puertas = esSeccionPuertas(seccion);
   return `
@@ -135,6 +167,7 @@ function tablaSeccion(seccion: SeccionPresupuesto, datos: DatosInformePresupuest
         </thead>
         <tbody>
           ${seccion.items.map((item) => filaItem(item, datos)).join("")}
+          ${filasMaterialesCielorraso(seccion, datos)}
           ${puertas ? filaTotalPuertas(seccion, datos) : ""}
         </tbody>
       </table>

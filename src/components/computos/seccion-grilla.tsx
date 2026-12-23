@@ -58,6 +58,8 @@ import {
   esDerivadaEnFila,
   esFormula,
   esHierro,
+  esPerimetro,
+  esPlacaDeCielorraso,
   esSeccionMamposteria,
   esSeccionPuertas,
   etiquetaBultos,
@@ -68,10 +70,12 @@ import {
   formulaDeMedicion,
   kgDeMetros,
   materialDe,
+  materialesDeCielorraso,
   medicionesDeFila,
   renglonesOrdenados,
   medidaATexto,
   medidoEnFila,
+  necesidadCielorraso,
   metrosDeBarras,
   metrosDeKg,
   normalizarFormula,
@@ -1177,14 +1181,17 @@ function AgregarSubItem({
  */
 function lineasSubItems({
   item,
+  subItems = item.subItems,
   proyectoId,
   onItemSaved,
 }: {
   item: ItemOpcion;
+  /** Cuáles dibujar, si no van todos juntos (ver el perímetro en `lineasDeItem`). */
+  subItems?: SubItemOpcion[];
   proyectoId: string;
   onItemSaved: (item: ItemOpcion) => void;
 }): LineaItem[] {
-  const lineas: LineaItem[] = item.subItems.map((subItem) => ({
+  const lineas: LineaItem[] = subItems.map((subItem) => ({
     key: subItem.id,
     esSubItem: true,
     etiqueta: <SubItemNombre proyectoId={proyectoId} subItem={subItem} onSaved={onItemSaved} />,
@@ -1230,6 +1237,7 @@ function lineasDeItem({
   totales,
   puertas,
   mamposteria2,
+  placaCielorraso,
   abierta,
   onAbrir,
   onItemSaved,
@@ -1243,6 +1251,11 @@ function lineasDeItem({
    * (unidades) y los palets van redondeados para arriba en cada casillero.
    */
   mamposteria2: boolean;
+  /**
+   * Si es una placa de la grilla de cielorrasos: abajo lleva una línea por cada
+   * material que pide (soleras, montantes, tornillos, fijaciones).
+   */
+  placaCielorraso: boolean;
   abierta: CeldaAbierta | null;
   onAbrir: (celda: CeldaAbierta | null) => void;
   onItemSaved: (item: ItemOpcion) => void;
@@ -1252,7 +1265,8 @@ function lineasDeItem({
   // PUERTAS (o cualquiera con sub ítems) puede no tener ninguna medición
   // propia y aun así tener algo cargado, en sus sub ítems.
   const vacio =
-    item.mediciones.length === 0 && item.subItems.every((si) => si.mediciones.length === 0);
+    item.mediciones.length === 0 &&
+    item.subItems.every((si) => esPerimetro(item, si) || si.mediciones.length === 0);
   // Los bultos se redondean para arriba una sola vez, en el total de toda la
   // obra: hacerlo por nivel y después sumar daría de más una vez por planta.
   const bultosTotal = tieneBultos(item) ? bultosDe(item, materialDe(item, totalBase)) : null;
@@ -1493,6 +1507,9 @@ function lineasDeItem({
 
   const conversion = conversionDe(item);
   const lineas: LineaItem[] = [];
+  // La placa de cielorraso va como la mampostería: bultos enteros en cada
+  // casillero y sin la línea de material, que repetiría los m² del +10%.
+  const bultosEnteros = mamposteria2 || placaCielorraso;
 
   // Un ítem de PUERTAS no tiene cantidad propia: lo que antes era esta
   // primera línea ("lo que se carga a mano") queda reemplazada por la suma
@@ -1604,6 +1621,17 @@ function lineasDeItem({
       ),
   });
 
+  // El perímetro va pegado a los m² y no al final con los otros sub ítems: son
+  // los dos datos que se cargan, y lo que sigue sale de ellos.
+  lineas.push(
+    ...lineasSubItems({
+      item,
+      subItems: item.subItems.filter((si) => esPerimetro(item, si)),
+      proyectoId,
+      onItemSaved,
+    })
+  );
+
   if (item.desperdicio !== null) {
     const desperdicio = item.desperdicio;
     lineas.push({
@@ -1645,7 +1673,7 @@ function lineasDeItem({
           >
             {!tiene
               ? "—"
-              : mamposteria2
+              : bultosEnteros
                 ? (bultosDe(item, materialDe(item, medido))?.enteros ?? 0)
                 : formatCantidad(bultosDe(item, materialDe(item, medido))?.exacto ?? 0)}
           </span>
@@ -1662,7 +1690,7 @@ function lineasDeItem({
               <span className="font-medium">{bultosTotal.enteros}</span>
               {/* En la mampostería de Cómputos 2 sólo el entero: se pidió
                   no ver números con coma en los palets. */}
-              {!mamposteria2 && (
+              {!bultosEnteros && (
                 <>
                   {" "}
                   <span className="text-xs text-muted-foreground">
@@ -1677,7 +1705,36 @@ function lineasDeItem({
     });
   }
 
-  if (conversion && !mamposteria2) {
+  if (placaCielorraso) {
+    const delTotal = materialesDeCielorraso(necesidadCielorraso(item, totales));
+    lineas.push(
+      ...delTotal.map((material, i) => ({
+        key: `cielorraso-${material.clave}`,
+        etiqueta: (
+          <span title={material.ayuda}>
+            {material.nombre}
+            {material.unidad === "barras" && " (barras)"}
+          </span>
+        ),
+        celda: (fila: Fila) => {
+          const { tiene } = estado(fila);
+          const delPiso = materialesDeCielorraso(necesidadCielorraso(item, totales, fila.clave));
+          return (
+            <span className="block text-center text-sm tabular-nums text-muted-foreground">
+              {!tiene ? "—" : formatCantidad(delPiso[i].cantidad)}
+            </span>
+          );
+        },
+        total: () => (
+          <span className="block text-center text-sm font-medium tabular-nums">
+            {vacio ? "—" : formatCantidad(material.cantidad)}
+          </span>
+        ),
+      }))
+    );
+  }
+
+  if (conversion && !bultosEnteros) {
     lineas.push({
       key: "material",
       etiqueta: (
@@ -1708,8 +1765,16 @@ function lineasDeItem({
 
   // Los sub ítems (ver `lineasSubItems`) no son exclusivos de PUERTAS: el "+"
   // para agregarlos vive en todo ítem (ver `FilaItem`), así que acá se suman
-  // siempre. Si el ítem no tiene ninguno todavía, esto no agrega nada.
-  lineas.push(...lineasSubItems({ item, proyectoId, onItemSaved }));
+  // siempre. Si el ítem no tiene ninguno todavía, esto no agrega nada. El
+  // perímetro ya se dibujó arriba.
+  lineas.push(
+    ...lineasSubItems({
+      item,
+      subItems: item.subItems.filter((si) => !esPerimetro(item, si)),
+      proyectoId,
+      onItemSaved,
+    })
+  );
 
   return lineas;
 }
@@ -2327,6 +2392,7 @@ function FilaItem({
     totales,
     puertas,
     mamposteria2,
+    placaCielorraso: esPlacaDeCielorraso({ nombre: seccionNombre }, item),
     abierta,
     onAbrir,
     onItemSaved,

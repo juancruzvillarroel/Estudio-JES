@@ -25,6 +25,7 @@ import {
   calcularTotales,
   claveFilaKey,
   esHierro,
+  esPerimetro,
   fechaDeComputo,
   medicionesDeFila,
   renglonesOrdenados,
@@ -580,7 +581,9 @@ export function InformeRubroDialog({
       ...item,
       mediciones: mediciones.map(aPlantasElegidas),
       subItems: item.subItems
-        .filter((si) => subItemsElegidos.has(si.id))
+        // El perímetro va siempre: las soleras salen de ahí, y sacarlo haría
+        // que el papel diga otra cantidad que la pantalla.
+        .filter((si) => subItemsElegidos.has(si.id) || esPerimetro(item, si))
         .map((si) => ({ ...si, mediciones: si.mediciones.map(aPlantasElegidas) })),
     };
   };
@@ -948,14 +951,16 @@ export function InformeRubroDialog({
               }
             >
               {itemsDisponibles.map((item) => {
-                const tieneSubItems = item.subItems.length > 0;
+                // El perímetro no se ofrece para destildar (ver `conSubItemsElegidos`).
+                const subItems = item.subItems.filter((si) => !esPerimetro(item, si));
+                const tieneSubItems = subItems.length > 0;
                 const porNivel = renglonesPorNivel(item);
                 const renglones = porNivel.flatMap((n) => n.renglones);
                 const tieneRenglones = renglones.length > 0;
                 const desplegable = tieneSubItems || tieneRenglones;
                 const queSeDespliega = tieneSubItems ? "sub ítems" : "niveles";
                 const expandido = itemsExpandidos.has(item.id);
-                const elegidosDeEste = item.subItems.filter((si) =>
+                const elegidosDeEste = subItems.filter((si) =>
                   subItemsElegidos.has(si.id)
                 ).length;
                 const renglonesElegidos = renglones.filter(
@@ -1007,7 +1012,7 @@ export function InformeRubroDialog({
                           // hay que poder distinguirlos.
                           detalle={
                             tieneSubItems
-                              ? `${elegidosDeEste}/${item.subItems.length} sub ítems`
+                              ? `${elegidosDeEste}/${subItems.length} sub ítems`
                               : tieneRenglones && renglonesElegidos < renglones.length
                                 ? `${nivelesQueVan}/${porNivel.length} niveles`
                                 : activas.length > 1
@@ -1022,7 +1027,7 @@ export function InformeRubroDialog({
                     </span>
                     {tieneSubItems && expandido && (
                       <div className="ml-5 flex flex-col border-l pl-2">
-                        {item.subItems.map((subItem) => (
+                        {subItems.map((subItem) => (
                           <Opcion
                             key={subItem.id}
                             marcado={subItemsElegidos.has(subItem.id)}

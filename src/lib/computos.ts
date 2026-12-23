@@ -378,7 +378,9 @@ export function tieneMedidoEnFila(item: ItemOpcion, fila: ClaveFila) {
   // ítem así se lee "sin cargar" aunque tenga datos reales.
   return (
     item.mediciones.some((m) => esDeLaFila(m, fila)) ||
-    item.subItems.some((si) => subItemMedicionesDeFila(si, fila).length > 0)
+    item.subItems.some(
+      (si) => !esPerimetro(item, si) && subItemMedicionesDeFila(si, fila).length > 0
+    )
   );
 }
 
@@ -1320,6 +1322,173 @@ export function esSeccionMamposteria(seccion: { nombre: string }): boolean {
     .includes("MAMPOSTERIA");
 }
 
+/**
+ * Lo que lleva el cielorraso de placa además de la placa, por m² (junta tomada,
+ * una placa, montantes cada 40 cm). Son los consumos del manual técnico de
+ * Durlock, punto 9.6, y valen igual para la estándar, la verde, la roja y la de
+ * semicubierto. Los perfiles se compran en tiras de 2,60 m (punto 9.8), así que
+ * se leen en barras: es lo que se le pide al corralón.
+ *
+ * Es una tabla acá y no filas en la base porque no es un dato de la obra: sale
+ * del sistema constructivo, y lo calculado no se guarda.
+ */
+const SOLERA_POR_M2 = 1.1;
+const CONSUMOS_CIELORRASO = [
+  {
+    clave: "soleras",
+    nombre: "Soleras 35 mm",
+    unidad: "barras",
+    porM2: SOLERA_POR_M2,
+    porBulto: 2.6,
+    ayuda:
+      "El perímetro del piso, o 1,1 ml por m² si no está cargado, con el desperdicio incluido. En barras de 2,60 m",
+  },
+  {
+    clave: "montantes",
+    nombre: "Montantes 34 mm",
+    unidad: "barras",
+    porM2: 3.2,
+    porBulto: 2.6,
+    ayuda: "3,2 ml por m², con el desperdicio incluido. En barras de 2,60 m",
+  },
+  {
+    clave: "t1",
+    nombre: "Tornillos T1",
+    unidad: "un",
+    porM2: 16,
+    porBulto: 1,
+    ayuda: "16 por m², con el desperdicio incluido",
+  },
+  {
+    clave: "t2",
+    nombre: "Tornillos T2",
+    unidad: "un",
+    porM2: 18,
+    porBulto: 1,
+    ayuda: "18 por m², con el desperdicio incluido",
+  },
+  {
+    clave: "fijaciones",
+    nombre: "Fijaciones",
+    unidad: "un",
+    porM2: 6,
+    porBulto: 1,
+    ayuda: "6 por m², con el desperdicio incluido",
+  },
+] as const;
+
+/**
+ * ¿Este ítem es una placa de cielorraso, de las que muestran sus materiales?
+ *
+ * Mira la sección y también el ítem: puede haber un "Cielorrasos" en pintura o
+ * en yeso, y ahí no hay ni soleras ni tornillos que contar.
+ */
+export function esPlacaDeCielorraso(
+  seccion: { nombre: string },
+  item: { nombre: string; unidad: UnidadComputo }
+): boolean {
+  return (
+    sinTildes(seccion.nombre).includes("CIELORRASO") &&
+    item.unidad === "M2" &&
+    sinTildes(item.nombre).includes("PLACA")
+  );
+}
+
+/** En mayúsculas y sin tildes, para comparar nombres que se escriben a mano. */
+function sinTildes(texto: string) {
+  return texto
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toUpperCase();
+}
+
+/** Cómo se llama el sub ítem donde se carga el perímetro de una placa. */
+export const NOMBRE_PERIMETRO = "Perímetro (ml)";
+
+/**
+ * ¿Este sub ítem es el perímetro de una placa?
+ *
+ * Se guarda como sub ítem porque necesita lo mismo que uno —una celda por piso,
+ * que se escribe a mano—, pero no es una parte de los m²: son metros lineales,
+ * y sólo sirven para calcular las soleras. Por eso queda afuera de todas las
+ * sumas de sub ítems.
+ */
+export function esPerimetro(
+  item: { nombre: string; unidad: UnidadComputo },
+  subItem: { nombre: string }
+): boolean {
+  return (
+    item.unidad === "M2" &&
+    sinTildes(item.nombre).includes("PLACA") &&
+    sinTildes(subItem.nombre).trim().startsWith("PERIMETRO")
+  );
+}
+
+/**
+ * Lo que hay que cubrir con una placa de cielorraso: los m² y los metros de
+ * solera, los dos ya con el desperdicio del ítem adentro (igual que
+ * `materialDe`). Con una `fila` es lo de ese piso; sin fila, lo de toda la obra.
+ *
+ * La solera va contra las paredes, así que depende del perímetro y no de la
+ * superficie: un pasillo lleva mucha más que una sala de los mismos m². En el
+ * piso donde está cargado el perímetro se usa ése; donde no, el promedio por m²
+ * del manual, que es lo mejor que se puede decir sin el dato.
+ */
+export function necesidadCielorraso(
+  item: ItemOpcion,
+  totales: Map<string, number>,
+  fila?: ClaveFila
+): { m2: number; mlSolera: number } {
+  const filas = fila
+    ? [fila]
+    : [
+        ...new Map(
+          item.mediciones.map((m) => {
+            const clave: ClaveFila = m.nivelId
+              ? { tipo: "nivel", id: m.nivelId }
+              : m.filaExtraId
+                ? { tipo: "extra", id: m.filaExtraId }
+                : { tipo: "general" };
+            return [claveFilaKey(clave), clave] as const;
+          })
+        ).values(),
+      ];
+  const perimetros = item.subItems.filter((si) => esPerimetro(item, si));
+
+  let m2 = 0;
+  let mlSolera = 0;
+  for (const f of filas) {
+    const medido = medidoEnFila(item, f, totales) + subItemsEnFila(item, f);
+    const perimetro = perimetros.reduce((acc, si) => acc + subItemEnFila(si, f), 0);
+    m2 += medido;
+    mlSolera += perimetro > 0 ? perimetro : medido * SOLERA_POR_M2;
+  }
+  return {
+    m2: conDesperdicio(m2, item.desperdicio),
+    mlSolera: conDesperdicio(mlSolera, item.desperdicio),
+  };
+}
+
+/**
+ * Los materiales de esa necesidad, en la unidad en que se compran.
+ *
+ * Van redondeados para arriba en cada piso y también en el total: ni un
+ * tornillo ni una barra se compran por la mitad. El total se redondea una sola
+ * vez sobre toda la obra, así que puede dar un poco menos que la suma de los
+ * pisos: lo que sobra de una barra en uno se usa en el otro.
+ */
+export function materialesDeCielorraso({ m2, mlSolera }: { m2: number; mlSolera: number }) {
+  return CONSUMOS_CIELORRASO.map((c) => ({
+    clave: c.clave,
+    nombre: c.nombre,
+    unidad: c.unidad,
+    ayuda: c.ayuda,
+    cantidad: Math.ceil(
+      (c.clave === "soleras" ? mlSolera : m2 * c.porM2) / c.porBulto - 0.0000001
+    ),
+  }));
+}
+
 // ---------------------------------------------------------------------------
 // Sub ítems (por ahora sólo en la grilla de PUERTAS)
 // ---------------------------------------------------------------------------
@@ -1431,7 +1600,9 @@ export function totalSubItem(subItem: SubItemOpcion): number {
  * `calcularTotales`). En cualquier otra sección esto da 0.
  */
 export function totalSubItems(item: ItemOpcion): number {
-  return item.subItems.reduce((acc, si) => acc + totalSubItem(si), 0);
+  return item.subItems
+    .filter((si) => !esPerimetro(item, si))
+    .reduce((acc, si) => acc + totalSubItem(si), 0);
 }
 
 /**
@@ -1441,5 +1612,7 @@ export function totalSubItems(item: ItemOpcion): number {
  * que ya suma el Total.
  */
 export function subItemsEnFila(item: ItemOpcion, fila: ClaveFila): number {
-  return item.subItems.reduce((acc, si) => acc + subItemEnFila(si, fila), 0);
+  return item.subItems
+    .filter((si) => !esPerimetro(item, si))
+    .reduce((acc, si) => acc + subItemEnFila(si, fila), 0);
 }

@@ -33,6 +33,7 @@ import {
   conversionDe,
   esDerivadaEnFila,
   esHierro,
+  esPlacaDeCielorraso,
   esSeccionMamposteria,
   esSeccionPuertas,
   etiquetaBultos,
@@ -40,12 +41,15 @@ import {
   formatCantidad,
   kgDeMetros,
   materialDe,
+  materialesDeCielorraso,
   medicionesDeFila,
   renglonesOrdenados,
   medidoEnFila,
+  necesidadCielorraso,
   parcialMedicion,
   simboloUnidad,
   subItemEnFila,
+  subItemsEnFila,
   subItemMedicionesDeFila,
   tieneBultos,
   tieneMedidoEnFila,
@@ -235,6 +239,9 @@ function tablaSeccion(seccion: SeccionInforme, datos: DatosInformeRubro) {
   /** Las líneas de un ítem que no es de hierro: medido, merma, bultos, material. */
   const lineasRegulares = (item: ItemOpcion): LineaInforme[] => {
     const lineas: LineaInforme[] = [];
+    // Igual que en pantalla: bultos enteros y sin repetir los m² del +10%.
+    const placaCielorraso = esPlacaDeCielorraso(seccion.seccion, item);
+    const bultosEnteros = mamposteria2 || placaCielorraso;
     // Un ítem de PUERTAS no tiene línea de cantidad propia: queda
     // reemplazada del todo por sus sub ítems (ver `lineasSubItemsDe`).
     if (!puertas) {
@@ -281,7 +288,7 @@ function tablaSeccion(seccion: SeccionInforme, datos: DatosInformeRubro) {
           // es sólo del total (ver `bultosDe` y la línea `total` de abajo).
           const b = tiene ? bultosDe(item, materialDe(item, medido)) : null;
           if (!tiene) return celda("—", "muted");
-          return mamposteria2
+          return bultosEnteros
             ? celda(String(b?.enteros ?? 0))
             : celda(formatCantidad(b?.exacto ?? 0), "muted");
         },
@@ -292,7 +299,7 @@ function tablaSeccion(seccion: SeccionInforme, datos: DatosInformeRubro) {
           const texto =
             b === null
               ? "—"
-              : mamposteria2
+              : bultosEnteros
                 ? `<strong>${esc(String(b.enteros))}</strong>`
                 : `<strong>${esc(String(b.enteros))}</strong> <span class="exacto">${esc(
                     formatCantidad(b.exacto)
@@ -301,7 +308,25 @@ function tablaSeccion(seccion: SeccionInforme, datos: DatosInformeRubro) {
         },
       });
     }
-    if (conversionDe(item) && !mamposteria2) {
+    if (placaCielorraso) {
+      const delTotal = materialesDeCielorraso(necesidadCielorraso(item, datos.totales));
+      delTotal.forEach((material, i) =>
+        lineas.push({
+          etiqueta: material.unidad === "barras" ? `${material.nombre} (barras)` : material.nombre,
+          celda: (fila) => {
+            const tiene = tieneMedidoEnFila(item, fila);
+            const delPiso = materialesDeCielorraso(necesidadCielorraso(item, datos.totales, fila));
+            return celda(
+              tiene ? formatCantidad(delPiso[i].cantidad) : "—",
+              "material"
+            );
+          },
+          total: () =>
+            celda(item.mediciones.length === 0 ? "—" : formatCantidad(material.cantidad), "material"),
+        })
+      );
+    }
+    if (conversionDe(item) && !bultosEnteros) {
       lineas.push({
         etiqueta: simboloUnidad(conversionDe(item)!.unidad),
         celda: (fila) => {
@@ -490,11 +515,9 @@ function tablaSeccion(seccion: SeccionInforme, datos: DatosInformeRubro) {
    * Con un solo nivel (ver `unNivel`) va sólo esa celda.
    */
   const enFila = (item: ItemOpcion, fila: ClaveFila) =>
-    medidoEnFila(item, fila, datos.totales) +
-    item.subItems.reduce((acc, si) => acc + subItemEnFila(si, fila), 0);
-  const cargadoEnFila = (item: ItemOpcion, fila: ClaveFila) =>
-    tieneMedidoEnFila(item, fila) ||
-    item.subItems.some((si) => subItemMedicionesDeFila(si, fila).length > 0);
+    medidoEnFila(item, fila, datos.totales) + subItemsEnFila(item, fila);
+  // Ya cuenta los sub ítems, y deja afuera el perímetro, que no suma.
+  const cargadoEnFila = tieneMedidoEnFila;
 
   type RenglonPie = { clave: string; unidad: string; porFila: (number | null)[] };
   const renglonesPie: RenglonPie[] = [];

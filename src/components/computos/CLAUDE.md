@@ -40,6 +40,11 @@ proyecto, en la tarjeta "Cómputo".
   medición leída en la unidad de compra, no un ítem derivado aparte.
 - Desperdicio: `null` significa "sin cargar" y `0` significa "no lleva". No son lo mismo.
 - Los niveles con repeticiones (planta tipo ×4) multiplican sus filas: ver `parcialMedicion`.
+- **Placas de cielorraso** (`esPlacaDeCielorraso`): en una sección CIELORRASOS, cada ítem
+  que sea una placa en m² muestra por piso cuántas soleras, montantes, T1, T2 y fijaciones
+  lleva. Los consumos por m² son una constante de `computos.ts` (manual de Durlock), salvo
+  las soleras, que salen del perímetro del piso si está cargado. El perímetro es un sub ítem
+  especial ("Perímetro (ml)", ver `esPerimetro`) que no suma al total del ítem.
 - **Fórmulas**: toda celda que se escribe a mano, en cualquier rubro, acepta una cuenta que
   empiece con "=" ("=3,5*2,8"). Se guarda el resultado en `cantidad` y la cuenta en
   `formula`. En sub ítems y en barras/kg de hierro queda solo el resultado. Ver
