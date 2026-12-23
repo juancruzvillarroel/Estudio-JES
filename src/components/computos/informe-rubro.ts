@@ -715,10 +715,86 @@ function resumenExportado(conItems: SeccionInforme[], datos: DatosInformeRubro) 
   </section>`;
 }
 
+/**
+ * Los dos resúmenes de los cielorrasos, por tipo de placa: uno corto con las
+ * placas y los tornillos, y otro con todos los materiales.
+ *
+ * Cada fila repite los números de la columna TOTAL de su tabla, y el total es
+ * la suma de esas filas ya redondeadas: así cualquiera puede verificarlo a mano
+ * contra el papel. Una placa sin nada medido no aparece.
+ *
+ * Devuelve "" si lo exportado no tiene placas de cielorraso.
+ */
+function resumenCielorrasos(conItems: SeccionInforme[], datos: DatosInformeRubro) {
+  const placas = conItems
+    .filter((s) => s.seccion.tipo === "MATERIALES")
+    .flatMap((s) => s.items.filter((i) => esPlacaDeCielorraso(s.seccion, i)))
+    .filter((i) => (datos.totales.get(i.id) ?? 0) > 0)
+    .map((item) => {
+      const m2 = datos.totales.get(item.id) ?? 0;
+      return {
+        nombre: item.nombre,
+        valores: [
+          { clave: "m2", titulo: "m²", cantidad: m2 },
+          {
+            clave: "placas",
+            titulo: "Placas",
+            cantidad: bultosDe(item, materialDe(item, m2))?.enteros ?? 0,
+          },
+          ...materialesDeCielorraso(necesidadCielorraso(item, datos.totales)).map((m) => ({
+            clave: m.clave as string,
+            titulo: m.unidad === "barras" ? `${m.nombre} (barras)` : m.nombre,
+            cantidad: m.cantidad,
+          })),
+        ],
+      };
+    });
+  if (placas.length === 0) return "";
+
+  const cuadro = (titulo: string, claves: string[] | null) => {
+    const elegidos = (valores: (typeof placas)[number]["valores"]) =>
+      valores.filter((v) => claves === null || claves.includes(v.clave));
+    const columnas = elegidos(placas[0].valores);
+    const num = (valor: number) => `<td class="num">${esc(formatCantidad(valor))}</td>`;
+    return `
+  <section class="resumen">
+    <h2>${esc(titulo)}</h2>
+    <table class="grilla resumen-tabla${claves === null ? " completo" : ""}">
+      <thead>
+        <tr><th class="item-col">Tipo de placa</th>${columnas.map((c) => `<th>${esc(c.titulo)}</th>`).join("")}</tr>
+      </thead>
+      <tbody>
+        ${placas
+          .map(
+            (p) => `
+        <tr><th class="item-col" scope="row">${esc(p.nombre)}</th>${elegidos(p.valores)
+          .map((v) => num(v.cantidad))
+          .join("")}</tr>`
+          )
+          .join("")}
+      </tbody>
+      <tfoot>
+        <tr class="total-fila primera">
+          <th class="item-col" scope="row">Total</th>
+          ${columnas
+            .map((_, i) => num(placas.reduce((acc, p) => acc + elegidos(p.valores)[i].cantidad, 0)))
+            .join("")}
+        </tr>
+      </tfoot>
+    </table>
+  </section>`;
+  };
+
+  return (
+    cuadro("Resumen de placas y tornillos", ["placas", "t1", "t2"]) +
+    cuadro("Resumen completo de cielorrasos", null)
+  );
+}
+
 function construirHtml(datos: DatosInformeRubro) {
   const conItems = datos.secciones.filter((s) => s.items.length > 0 && s.filas.length > 0);
   const cuerpo = conItems.map((s) => tablaSeccion(s, datos)).join("");
-  const resumen = resumenExportado(conItems, datos);
+  const resumen = resumenExportado(conItems, datos) + resumenCielorrasos(conItems, datos);
   const cuantosItems = conItems.reduce((acc, s) => acc + s.items.length, 0);
 
   return `<!doctype html>
@@ -1011,6 +1087,10 @@ function construirHtml(datos: DatosInformeRubro) {
        se ajustan a lo que dicen, en vez de estirarse a toda la hoja. */
     section.resumen table.resumen-tabla { width: auto; table-layout: auto; }
     section.resumen table.resumen-tabla td.num { min-width: 22mm; text-align: right; }
+    /* El completo de cielorrasos tiene siete columnas: ocupa la hoja y reparte
+       el ancho, porque con el mínimo de arriba se saldría del margen. */
+    section.resumen table.resumen-tabla.completo { width: 100%; table-layout: fixed; }
+    section.resumen table.resumen-tabla.completo td.num { min-width: 0; }
   </style>
 </head>
 <body>

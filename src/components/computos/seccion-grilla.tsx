@@ -952,6 +952,8 @@ type LineaItem = {
   conChevron?: boolean;
   /** Si esta línea es la de un sub ítem: es lo único que esconde la flechita de desplegar/ocultar de la fila de título. */
   esSubItem?: boolean;
+  /** Un material de una placa de cielorraso: lo esconde la flechita de la línea "Placas". */
+  esMaterialDePlaca?: boolean;
   celda: (fila: Fila) => ReactNode;
   /** La celda de la columna de Total: la suma de esta línea en todos los niveles. */
   total: () => ReactNode;
@@ -1710,6 +1712,7 @@ function lineasDeItem({
     lineas.push(
       ...delTotal.map((material, i) => ({
         key: `cielorraso-${material.clave}`,
+        esMaterialDePlaca: true,
         etiqueta: (
           <span title={material.ayuda}>
             {material.nombre}
@@ -2366,6 +2369,10 @@ function FilaItem({
   // la flechita de su propia fila. Arranca desplegado para no esconder de
   // entrada algo que el que carga el cómputo recién hizo.
   const [expandido, setExpandido] = useState(true);
+  // En una placa de cielorraso, los materiales (soleras, montantes, tornillos,
+  // fijaciones) se pliegan aparte, desde la línea "Placas": son cinco filas
+  // calculadas por placa, y el que está cargando m² y perímetro no las necesita.
+  const [materialesAbiertos, setMaterialesAbiertos] = useState(true);
   // Si está abierto, el campo para nombrar un sub ítem nuevo aparece debajo
   // del título (ver `AgregarSubItem`), disparado por el "+" que está al lado
   // del lápiz de editar.
@@ -2404,8 +2411,17 @@ function FilaItem({
   const lineaPrincipal = lineas.find((l) => l.key === "medido") ?? null;
   const lineasRestantes = lineaPrincipal ? lineas.filter((l) => l.key !== "medido") : lineas;
   // Colapsar el ítem esconde sólo el bloque de sus sub ítems: las demás
-  // líneas (+desperdicio%, bultos, material...) siguen viéndose igual.
-  const lineasVisibles = expandido ? lineasRestantes : lineasRestantes.filter((l) => !l.esSubItem);
+  // líneas (+desperdicio%, bultos, material...) siguen viéndose igual. El
+  // perímetro de una placa no cuenta: es un dato de carga que va siempre a la
+  // vista, y si es el único sub ítem la flechita del título ni aparece.
+  const plegables = new Set(
+    item.subItems.filter((si) => !esPerimetro(item, si)).map((si) => si.id)
+  );
+  const lineasVisibles = lineasRestantes.filter(
+    (l) =>
+      (expandido || !plegables.has(l.key)) && (materialesAbiertos || !l.esMaterialDePlaca)
+  );
+  const tieneMateriales = lineasRestantes.some((l) => l.esMaterialDePlaca);
   const filaStyle = { transform: CSS.Transform.toString(transform), transition };
   const filaClase = cn(
     "group/fila bg-muted/20 transition-colors duration-150",
@@ -2466,7 +2482,7 @@ function FilaItem({
             )}
             <span className="min-w-0 flex-1">
               <span className="flex items-start gap-1">
-                {item.subItems.length > 0 && (
+                {plegables.size > 0 && (
                   <Tooltip content={expandido ? "Ocultar sub ítems" : "Mostrar sub ítems"}>
                     <button
                       type="button"
@@ -2600,7 +2616,30 @@ function FilaItem({
           >
             <span className="flex min-w-0 items-center gap-1">
               <span className="w-3.5 shrink-0" aria-hidden />
-              {item.subItems.length > 0 && <span className="w-3.5 shrink-0" aria-hidden />}
+              {tieneMateriales && linea.key === "bultos" ? (
+                <Tooltip content={materialesAbiertos ? "Ocultar materiales" : "Mostrar materiales"}>
+                  <button
+                    type="button"
+                    aria-expanded={materialesAbiertos}
+                    aria-label={
+                      materialesAbiertos
+                        ? `Ocultar materiales de ${item.nombre}`
+                        : `Mostrar materiales de ${item.nombre}`
+                    }
+                    onClick={() => setMaterialesAbiertos((v) => !v)}
+                    className="shrink-0 rounded-sm text-muted-foreground transition-colors duration-150 hover:text-foreground"
+                  >
+                    <ChevronDown
+                      className={cn(
+                        "h-3.5 w-3.5 transition-transform duration-200",
+                        !materialesAbiertos && "-rotate-90"
+                      )}
+                    />
+                  </button>
+                </Tooltip>
+              ) : (
+                item.subItems.length > 0 && <span className="w-3.5 shrink-0" aria-hidden />
+              )}
               {linea.etiqueta}
             </span>
           </th>
