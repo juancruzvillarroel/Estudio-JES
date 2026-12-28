@@ -34,7 +34,6 @@ import {
   esDerivadaEnFila,
   esHierro,
   esPerimetro,
-  esPlacaDeCielorraso,
   esSeccionMamposteria,
   esSeccionPuertas,
   etiquetaBultos,
@@ -42,11 +41,11 @@ import {
   formatCantidad,
   kgDeMetros,
   materialDe,
-  materialesDeCielorraso,
+  materialesDePlaca,
   medicionesDeFila,
   renglonesOrdenados,
   medidoEnFila,
-  necesidadCielorraso,
+  necesidadDePlaca,
   parcialMedicion,
   simboloUnidad,
   subItemEnFila,
@@ -54,11 +53,13 @@ import {
   subItemMedicionesDeFila,
   tieneBultos,
   tieneMedidoEnFila,
+  tipoDePlaca,
   totalSubItem,
   TIPO_COMPUTO_LABEL,
   type ClaveFila,
   type ItemOpcion,
   type SeccionOpcion,
+  type TipoPlaca,
 } from "@/lib/computos";
 
 /** Cuáles de las tres lecturas del hierro (ml, barras, kg) van en el papel. */
@@ -241,8 +242,8 @@ function tablaSeccion(seccion: SeccionInforme, datos: DatosInformeRubro) {
   const lineasRegulares = (item: ItemOpcion): LineaInforme[] => {
     const lineas: LineaInforme[] = [];
     // Igual que en pantalla: bultos enteros y sin repetir los m² del +10%.
-    const placaCielorraso = esPlacaDeCielorraso(seccion.seccion, item);
-    const bultosEnteros = mamposteria2 || placaCielorraso;
+    const placa = tipoDePlaca(seccion.seccion, item);
+    const bultosEnteros = mamposteria2 || placa !== null;
     // Un ítem de PUERTAS no tiene línea de cantidad propia: queda
     // reemplazada del todo por sus sub ítems (ver `lineasSubItemsDe`).
     if (!puertas) {
@@ -309,14 +310,14 @@ function tablaSeccion(seccion: SeccionInforme, datos: DatosInformeRubro) {
         },
       });
     }
-    if (placaCielorraso) {
-      const delTotal = materialesDeCielorraso(necesidadCielorraso(item, datos.totales));
+    if (placa) {
+      const delTotal = materialesDePlaca(placa, necesidadDePlaca(item, datos.totales));
       delTotal.forEach((material, i) =>
         lineas.push({
           etiqueta: material.unidad === "barras" ? `${material.nombre} (barras)` : material.nombre,
           celda: (fila) => {
             const tiene = tieneMedidoEnFila(item, fila);
-            const delPiso = materialesDeCielorraso(necesidadCielorraso(item, datos.totales, fila));
+            const delPiso = materialesDePlaca(placa, necesidadDePlaca(item, datos.totales, fila));
             return celda(
               tiene ? formatCantidad(delPiso[i].cantidad) : "—",
               "material"
@@ -718,32 +719,33 @@ function resumenExportado(conItems: SeccionInforme[], datos: DatosInformeRubro) 
 }
 
 /**
- * Los dos resúmenes de los cielorrasos, por tipo de placa: uno corto con las
- * placas y los tornillos, y otro con todos los materiales.
+ * Los resúmenes de las placas, por tipo de placa. Los cielorrasos llevan dos:
+ * uno corto con las placas y los tornillos, y otro con todos los materiales. Los
+ * tabiques llevan uno solo, porque ahí placas y tornillos ya es todo.
  *
  * Cada fila repite los números de la columna TOTAL de su tabla, y el total es
  * la suma de esas filas ya redondeadas: así cualquiera puede verificarlo a mano
  * contra el papel. Una placa sin nada medido no aparece.
  *
- * Devuelve "" si lo exportado no tiene placas de cielorraso.
+ * Devuelve "" si lo exportado no tiene placas de ese tipo.
  */
-function resumenCielorrasos(conItems: SeccionInforme[], datos: DatosInformeRubro) {
+function resumenPlacas(tipo: TipoPlaca, conItems: SeccionInforme[], datos: DatosInformeRubro) {
   const placas = conItems
     .filter((s) => s.seccion.tipo === "MATERIALES")
-    .flatMap((s) => s.items.filter((i) => esPlacaDeCielorraso(s.seccion, i)))
+    .flatMap((s) => s.items.filter((i) => tipoDePlaca(s.seccion, i) === tipo))
     .filter((i) => (datos.totales.get(i.id) ?? 0) > 0)
     .map((item) => {
       const m2 = datos.totales.get(item.id) ?? 0;
       return {
         nombre: item.nombre,
         valores: [
-          { clave: "m2", titulo: "m²", cantidad: m2 },
+          { clave: "m2", titulo: tipo === "tabique" ? "m² de pared" : "m²", cantidad: m2 },
           {
             clave: "placas",
             titulo: "Placas",
             cantidad: bultosDe(item, materialDe(item, m2))?.enteros ?? 0,
           },
-          ...materialesDeCielorraso(necesidadCielorraso(item, datos.totales)).map((m) => ({
+          ...materialesDePlaca(tipo, necesidadDePlaca(item, datos.totales)).map((m) => ({
             clave: m.clave as string,
             titulo: m.unidad === "barras" ? `${m.nombre} (barras)` : m.nombre,
             cantidad: m.cantidad,
@@ -761,7 +763,7 @@ function resumenCielorrasos(conItems: SeccionInforme[], datos: DatosInformeRubro
     return `
   <section class="resumen">
     <h2>${esc(titulo)}</h2>
-    <table class="grilla resumen-tabla${claves === null ? " completo" : ""}">
+    <table class="grilla resumen-tabla${columnas.length > 4 ? " completo" : ""}">
       <thead>
         <tr><th class="item-col">Tipo de placa</th>${columnas.map((c) => `<th>${esc(c.titulo)}</th>`).join("")}</tr>
       </thead>
@@ -787,8 +789,9 @@ function resumenCielorrasos(conItems: SeccionInforme[], datos: DatosInformeRubro
   </section>`;
   };
 
+  if (tipo === "tabique") return cuadro("Resumen de tabiques", null);
   return (
-    cuadro("Resumen de placas y tornillos", ["placas", "t1", "t2"]) +
+    cuadro("Resumen de placas y tornillos de cielorrasos", ["placas", "t1", "t2"]) +
     cuadro("Resumen completo de cielorrasos", null)
   );
 }
@@ -796,7 +799,10 @@ function resumenCielorrasos(conItems: SeccionInforme[], datos: DatosInformeRubro
 function construirHtml(datos: DatosInformeRubro) {
   const conItems = datos.secciones.filter((s) => s.items.length > 0 && s.filas.length > 0);
   const cuerpo = conItems.map((s) => tablaSeccion(s, datos)).join("");
-  const resumen = resumenExportado(conItems, datos) + resumenCielorrasos(conItems, datos);
+  const resumen =
+    resumenExportado(conItems, datos) +
+    resumenPlacas("cielorraso", conItems, datos) +
+    resumenPlacas("tabique", conItems, datos);
   const cuantosItems = conItems.reduce((acc, s) => acc + s.items.length, 0);
 
   return `<!doctype html>

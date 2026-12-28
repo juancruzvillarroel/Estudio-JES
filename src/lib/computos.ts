@@ -1378,20 +1378,52 @@ const CONSUMOS_CIELORRASO = [
 ] as const;
 
 /**
- * ¿Este ítem es una placa de cielorraso, de las que muestran sus materiales?
+ * Los tornillos de un tabique de placa (manual de Durlock, tipologías 01 y 06).
+ * El T1 une los perfiles, así que va por m² de pared tenga las caras que tenga;
+ * el T2 sujeta la placa, así que va por m² de placa: un tabique emplacado de los
+ * dos lados lleva el doble.
+ *
+ * Perfiles y fijaciones no están porque se pidió computar sólo los m² de pared,
+ * las placas y los tornillos.
+ */
+const CONSUMOS_TABIQUE = [
+  {
+    clave: "t1",
+    nombre: "Tornillos T1",
+    unidad: "un",
+    porM2: 10,
+    porCara: false,
+    ayuda: "10 por m² de pared, con el desperdicio incluido",
+  },
+  {
+    clave: "t2",
+    nombre: "Tornillos T2",
+    unidad: "un",
+    porM2: 15,
+    porCara: true,
+    ayuda: "15 por m² de placa, con el desperdicio incluido",
+  },
+] as const;
+
+/** Las grillas de placa que muestran sus materiales debajo de cada ítem. */
+export type TipoPlaca = "cielorraso" | "tabique";
+
+/**
+ * ¿Este ítem es una placa de las que muestran sus materiales? Dice de cuáles, o
+ * null si no lo es.
  *
  * Mira la sección y también el ítem: puede haber un "Cielorrasos" en pintura o
- * en yeso, y ahí no hay ni soleras ni tornillos que contar.
+ * unos "Tabiques" de hormigón, y ahí no hay tornillos que contar.
  */
-export function esPlacaDeCielorraso(
+export function tipoDePlaca(
   seccion: { nombre: string },
   item: { nombre: string; unidad: UnidadComputo }
-): boolean {
-  return (
-    sinTildes(seccion.nombre).includes("CIELORRASO") &&
-    item.unidad === "M2" &&
-    sinTildes(item.nombre).includes("PLACA")
-  );
+): TipoPlaca | null {
+  if (item.unidad !== "M2" || !sinTildes(item.nombre).includes("PLACA")) return null;
+  const nombre = sinTildes(seccion.nombre);
+  if (nombre.includes("CIELORRASO")) return "cielorraso";
+  if (nombre.includes("TABIQUE")) return "tabique";
+  return null;
 }
 
 /** En mayúsculas y sin tildes, para comparar nombres que se escriben a mano. */
@@ -1422,21 +1454,24 @@ export function esPerimetro(
   );
 }
 
+export type NecesidadPlaca = { m2: number; m2Placa: number; mlSolera: number };
+
 /**
- * Lo que hay que cubrir con una placa de cielorraso: los m² y los metros de
- * solera, los dos ya con el desperdicio del ítem adentro (igual que
- * `materialDe`). Con una `fila` es lo de ese piso; sin fila, lo de toda la obra.
+ * Lo que hay que cubrir con una placa: los m², los m² de placa (el doble si va
+ * de los dos lados, ver `rinde`) y los metros de solera, todo ya con el
+ * desperdicio del ítem adentro (igual que `materialDe`). Con una `fila` es lo de
+ * ese piso; sin fila, lo de toda la obra. La solera sólo la usa el cielorraso.
  *
  * La solera va contra las paredes, así que depende del perímetro y no de la
  * superficie: un pasillo lleva mucha más que una sala de los mismos m². En el
  * piso donde está cargado el perímetro se usa ése; donde no, el promedio por m²
  * del manual, que es lo mejor que se puede decir sin el dato.
  */
-export function necesidadCielorraso(
+export function necesidadDePlaca(
   item: ItemOpcion,
   totales: Map<string, number>,
   fila?: ClaveFila
-): { m2: number; mlSolera: number } {
+): NecesidadPlaca {
   const filas = fila
     ? [fila]
     : [
@@ -1463,6 +1498,7 @@ export function necesidadCielorraso(
   }
   return {
     m2: conDesperdicio(m2, item.desperdicio),
+    m2Placa: conDesperdicio(m2, item.desperdicio) * (item.rinde ?? 1),
     mlSolera: conDesperdicio(mlSolera, item.desperdicio),
   };
 }
@@ -1475,7 +1511,16 @@ export function necesidadCielorraso(
  * vez sobre toda la obra, así que puede dar un poco menos que la suma de los
  * pisos: lo que sobra de una barra en uno se usa en el otro.
  */
-export function materialesDeCielorraso({ m2, mlSolera }: { m2: number; mlSolera: number }) {
+export function materialesDePlaca(tipo: TipoPlaca, { m2, m2Placa, mlSolera }: NecesidadPlaca) {
+  if (tipo === "tabique") {
+    return CONSUMOS_TABIQUE.map((c) => ({
+      clave: c.clave,
+      nombre: c.nombre,
+      unidad: c.unidad,
+      ayuda: c.ayuda,
+      cantidad: Math.ceil((c.porCara ? m2Placa : m2) * c.porM2 - 0.0000001),
+    }));
+  }
   return CONSUMOS_CIELORRASO.map((c) => ({
     clave: c.clave,
     nombre: c.nombre,

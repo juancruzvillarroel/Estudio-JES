@@ -20,9 +20,9 @@
 
 import {
   cantidadFinalCompra,
-  esPlacaDeCielorraso,
-  materialesDeCielorraso,
-  necesidadCielorraso,
+  materialesDePlaca,
+  necesidadDePlaca,
+  tipoDePlaca,
   esSeccionPuertas,
   formatCantidad,
   TIPO_COMPUTO_LABEL,
@@ -122,21 +122,27 @@ function filaTotalPuertas(seccion: SeccionPresupuesto, datos: DatosInformePresup
 }
 
 /**
- * Los materiales de las placas de cielorraso, sumados entre todos los tipos de
- * placa: al corralón se le pide un solo renglón de montantes, no uno por cada
- * color de placa. Se suman los m² y las soleras (con su desperdicio) y recién ahí se
+ * Los materiales de las placas de una sección (cielorrasos o tabiques), sumados
+ * entre todos los tipos de placa: al corralón se le pide un solo renglón de
+ * tornillos, no uno por cada color de placa. Se suman los m² y las soleras (con su desperdicio) y recién ahí se
  * redondea, para no pedir una barra de más por tipo.
  */
-function filasMaterialesCielorraso(seccion: SeccionPresupuesto, datos: DatosInformePresupuesto) {
-  const placas = seccion.items.filter((i) => esPlacaDeCielorraso(seccion, i));
-  if (placas.length === 0) return "";
+function filasMaterialesPlaca(seccion: SeccionPresupuesto, datos: DatosInformePresupuesto) {
+  // El tipo sale del nombre de la sección, así que es el mismo en todas sus placas.
+  const placas = seccion.items.filter((i) => tipoDePlaca(seccion, i) !== null);
+  const tipo = placas.length > 0 ? tipoDePlaca(seccion, placas[0]) : null;
+  if (!tipo) return "";
   const necesidad = placas
-    .map((i) => necesidadCielorraso(i, datos.totales))
-    .reduce((acc, n) => ({ m2: acc.m2 + n.m2, mlSolera: acc.mlSolera + n.mlSolera }), {
-      m2: 0,
-      mlSolera: 0,
-    });
-  return materialesDeCielorraso(necesidad)
+    .map((i) => necesidadDePlaca(i, datos.totales))
+    .reduce(
+      (acc, n) => ({
+        m2: acc.m2 + n.m2,
+        m2Placa: acc.m2Placa + n.m2Placa,
+        mlSolera: acc.mlSolera + n.mlSolera,
+      }),
+      { m2: 0, m2Placa: 0, mlSolera: 0 }
+    );
+  return materialesDePlaca(tipo, necesidad)
     .map(
       (material) => `
     <tr>
@@ -167,7 +173,7 @@ function tablaSeccion(seccion: SeccionPresupuesto, datos: DatosInformePresupuest
         </thead>
         <tbody>
           ${seccion.items.map((item) => filaItem(item, datos)).join("")}
-          ${filasMaterialesCielorraso(seccion, datos)}
+          ${filasMaterialesPlaca(seccion, datos)}
           ${puertas ? filaTotalPuertas(seccion, datos) : ""}
         </tbody>
       </table>

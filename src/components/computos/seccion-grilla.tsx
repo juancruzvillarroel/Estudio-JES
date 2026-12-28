@@ -59,7 +59,6 @@ import {
   esFormula,
   esHierro,
   esPerimetro,
-  esPlacaDeCielorraso,
   esSeccionMamposteria,
   esSeccionPuertas,
   etiquetaBultos,
@@ -70,12 +69,12 @@ import {
   formulaDeMedicion,
   kgDeMetros,
   materialDe,
-  materialesDeCielorraso,
+  materialesDePlaca,
   medicionesDeFila,
   renglonesOrdenados,
   medidaATexto,
   medidoEnFila,
-  necesidadCielorraso,
+  necesidadDePlaca,
   metrosDeBarras,
   metrosDeKg,
   normalizarFormula,
@@ -88,6 +87,7 @@ import {
   subItemsEnFila,
   tieneBultos,
   tieneMedidoEnFila,
+  tipoDePlaca,
   totalSubItem,
   UNIDAD_INFO,
   type ClaveFila,
@@ -96,6 +96,7 @@ import {
   type MedicionOpcion,
   type SeccionOpcion,
   type SubItemOpcion,
+  type TipoPlaca,
 } from "@/lib/computos";
 import { SIN_NIVEL, type NivelOpcion } from "@/lib/niveles";
 import { cn } from "@/lib/utils";
@@ -952,7 +953,7 @@ type LineaItem = {
   conChevron?: boolean;
   /** Si esta línea es la de un sub ítem: es lo único que esconde la flechita de desplegar/ocultar de la fila de título. */
   esSubItem?: boolean;
-  /** Un material de una placa de cielorraso: lo esconde la flechita de la línea "Placas". */
+  /** Un material de una placa (cielorraso o tabique): lo esconde la flechita de la línea "Placas". */
   esMaterialDePlaca?: boolean;
   celda: (fila: Fila) => ReactNode;
   /** La celda de la columna de Total: la suma de esta línea en todos los niveles. */
@@ -1239,7 +1240,7 @@ function lineasDeItem({
   totales,
   puertas,
   mamposteria2,
-  placaCielorraso,
+  placa,
   abierta,
   onAbrir,
   onItemSaved,
@@ -1257,7 +1258,8 @@ function lineasDeItem({
    * Si es una placa de la grilla de cielorrasos: abajo lleva una línea por cada
    * material que pide (soleras, montantes, tornillos, fijaciones).
    */
-  placaCielorraso: boolean;
+  /** Si es una placa que muestra sus materiales, de qué tipo (ver `tipoDePlaca`). */
+  placa: TipoPlaca | null;
   abierta: CeldaAbierta | null;
   onAbrir: (celda: CeldaAbierta | null) => void;
   onItemSaved: (item: ItemOpcion) => void;
@@ -1509,9 +1511,9 @@ function lineasDeItem({
 
   const conversion = conversionDe(item);
   const lineas: LineaItem[] = [];
-  // La placa de cielorraso va como la mampostería: bultos enteros en cada
+  // La placa (de cielorraso o de tabique) va como la mampostería: bultos enteros en cada
   // casillero y sin la línea de material, que repetiría los m² del +10%.
-  const bultosEnteros = mamposteria2 || placaCielorraso;
+  const bultosEnteros = mamposteria2 || placa !== null;
 
   // Un ítem de PUERTAS no tiene cantidad propia: lo que antes era esta
   // primera línea ("lo que se carga a mano") queda reemplazada por la suma
@@ -1696,11 +1698,11 @@ function lineasDeItem({
     });
   }
 
-  if (placaCielorraso) {
-    const delTotal = materialesDeCielorraso(necesidadCielorraso(item, totales));
+  if (placa) {
+    const delTotal = materialesDePlaca(placa, necesidadDePlaca(item, totales));
     lineas.push(
       ...delTotal.map((material, i) => ({
-        key: `cielorraso-${material.clave}`,
+        key: `placa-${material.clave}`,
         esMaterialDePlaca: true,
         etiqueta: (
           <span title={material.ayuda}>
@@ -1710,7 +1712,7 @@ function lineasDeItem({
         ),
         celda: (fila: Fila) => {
           const { tiene } = estado(fila);
-          const delPiso = materialesDeCielorraso(necesidadCielorraso(item, totales, fila.clave));
+          const delPiso = materialesDePlaca(placa, necesidadDePlaca(item, totales, fila.clave));
           // El perímetro no tiene fila propia, así que se puede consultar acá:
           // es la única forma de saber de dónde salió la cantidad de soleras.
           const perimetro = item.subItems
@@ -2371,7 +2373,7 @@ function FilaItem({
   // la flechita de su propia fila. Arranca desplegado para no esconder de
   // entrada algo que el que carga el cómputo recién hizo.
   const [expandido, setExpandido] = useState(true);
-  // En una placa de cielorraso, los materiales (soleras, montantes, tornillos,
+  // En una placa de cielorraso o de tabique, los materiales (soleras, montantes, tornillos,
   // fijaciones) se pliegan aparte, desde la línea "Placas": son cinco filas
   // calculadas por placa, y el que está cargando los m² no las necesita.
   const [materialesAbiertos, setMaterialesAbiertos] = useState(true);
@@ -2401,7 +2403,7 @@ function FilaItem({
     totales,
     puertas,
     mamposteria2,
-    placaCielorraso: esPlacaDeCielorraso({ nombre: seccionNombre }, item),
+    placa: tipoDePlaca({ nombre: seccionNombre }, item),
     abierta,
     onAbrir,
     onItemSaved,
