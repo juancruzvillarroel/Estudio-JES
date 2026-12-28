@@ -33,6 +33,7 @@ import {
   conversionDe,
   esDerivadaEnFila,
   esHierro,
+  esPerimetro,
   esPlacaDeCielorraso,
   esSeccionMamposteria,
   esSeccionPuertas,
@@ -349,10 +350,11 @@ function tablaSeccion(seccion: SeccionInforme, datos: DatosInformeRubro) {
    * misma generalización que tiene la grilla en pantalla, ya no sólo para
    * PUERTAS—. Mismo criterio que en pantalla: "—" si el sub ítem no tiene
    * nada cargado en esa fila, en vez de un cero que confundiría "no se
-   * cargó" con "no lleva este sub ítem".
+   * cargó" con "no lleva este sub ítem". El perímetro de una placa no va,
+   * igual que en pantalla.
    */
   const lineasSubItemsDe = (item: ItemOpcion): LineaInforme[] =>
-    item.subItems.map((subItem) => ({
+    item.subItems.filter((si) => !esPerimetro(item, si)).map((subItem) => ({
       etiqueta: subItem.nombre,
       esSubItem: true,
       celda: (fila) => {

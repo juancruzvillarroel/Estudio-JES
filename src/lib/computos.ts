@@ -1402,16 +1402,14 @@ function sinTildes(texto: string) {
     .toUpperCase();
 }
 
-/** Cómo se llama el sub ítem donde se carga el perímetro de una placa. */
-export const NOMBRE_PERIMETRO = "Perímetro (ml)";
-
 /**
  * ¿Este sub ítem es el perímetro de una placa?
  *
- * Se guarda como sub ítem porque necesita lo mismo que uno —una celda por piso,
- * que se escribe a mano—, pero no es una parte de los m²: son metros lineales,
- * y sólo sirven para calcular las soleras. Por eso queda afuera de todas las
- * sumas de sub ítems.
+ * Se guarda como sub ítem ("Perímetro (ml)") porque necesita lo mismo que uno,
+ * un número por piso, pero no es una parte de los m²: son metros lineales, y
+ * sólo sirven para calcular las soleras. Por eso queda afuera de todas las
+ * sumas de sub ítems, y no se dibuja ni en la grilla ni en los informes: se
+ * pidió no ver esa fila. Lo carga quien mide el plano, directo en la base.
  */
 export function esPerimetro(
   item: { nombre: string; unidad: UnidadComputo },

@@ -6,7 +6,6 @@ import { requireSeccion } from "@/lib/dal";
 import { prisma } from "@/lib/db";
 import {
   creaCiclo,
-  esPlacaDeCielorraso,
   incluirMediciones,
   mapFilaExtra,
   mapItem,
@@ -14,7 +13,6 @@ import {
   mapMedicion,
   mapSeccion,
   evaluarFormula,
-  NOMBRE_PERIMETRO,
   normalizarFormula,
   TIPOS_COMPUTO,
   UNIDADES,
@@ -596,17 +594,12 @@ export async function crearItemEnSeccion(
   try {
     const seccion = await prisma.computoSeccion.findFirst({
       where: { id: seccionId, proyectoId },
-      select: { id: true, rubroId: true, nombre: true },
+      select: { id: true, rubroId: true },
     });
     if (!seccion) return { success: false, error: "No se encontró la sección." };
 
-    // La placa de cielorraso nace con su fila de perímetro: de ahí salen las
-    // soleras, y si hubiera que acordarse de agregarla quedaría sin cargar.
-    const llevaPerimetro = esPlacaDeCielorraso(seccion, { nombre, unidad: input.unidad });
-
     const item = await prisma.computoItem.create({
       data: {
-        ...(llevaPerimetro && { subItems: { create: { nombre: NOMBRE_PERIMETRO } } }),
         proyectoId,
         rubroId: seccion.rubroId,
         seccionId: seccion.id,

@@ -1188,7 +1188,7 @@ function lineasSubItems({
   onItemSaved,
 }: {
   item: ItemOpcion;
-  /** Cuáles dibujar, si no van todos juntos (ver el perímetro en `lineasDeItem`). */
+  /** Cuáles dibujar, si no van todos (el perímetro de una placa no se muestra). */
   subItems?: SubItemOpcion[];
   proyectoId: string;
   onItemSaved: (item: ItemOpcion) => void;
@@ -1623,17 +1623,6 @@ function lineasDeItem({
       ),
   });
 
-  // El perímetro va pegado a los m² y no al final con los otros sub ítems: son
-  // los dos datos que se cargan, y lo que sigue sale de ellos.
-  lineas.push(
-    ...lineasSubItems({
-      item,
-      subItems: item.subItems.filter((si) => esPerimetro(item, si)),
-      proyectoId,
-      onItemSaved,
-    })
-  );
-
   if (item.desperdicio !== null) {
     const desperdicio = item.desperdicio;
     lineas.push({
@@ -1722,8 +1711,21 @@ function lineasDeItem({
         celda: (fila: Fila) => {
           const { tiene } = estado(fila);
           const delPiso = materialesDeCielorraso(necesidadCielorraso(item, totales, fila.clave));
+          // El perímetro no tiene fila propia, así que se puede consultar acá:
+          // es la única forma de saber de dónde salió la cantidad de soleras.
+          const perimetro = item.subItems
+            .filter((si) => esPerimetro(item, si))
+            .reduce((acc, si) => acc + subItemEnFila(si, fila.clave), 0);
           return (
-            <span className="block text-center text-sm tabular-nums text-muted-foreground">
+            <span
+              title={
+                tiene && material.clave === "soleras"
+                  ? perimetro > 0
+                    ? `Con el perímetro del plano: ${formatCantidad(perimetro)} ml`
+                    : "Con el promedio por m²: este piso no tiene el perímetro del plano"
+                  : undefined
+              }
+              className="block text-center text-sm tabular-nums text-muted-foreground">
               {!tiene ? "—" : formatCantidad(delPiso[i].cantidad)}
             </span>
           );
@@ -1769,7 +1771,7 @@ function lineasDeItem({
   // Los sub ítems (ver `lineasSubItems`) no son exclusivos de PUERTAS: el "+"
   // para agregarlos vive en todo ítem (ver `FilaItem`), así que acá se suman
   // siempre. Si el ítem no tiene ninguno todavía, esto no agrega nada. El
-  // perímetro ya se dibujó arriba.
+  // perímetro de una placa no se muestra (ver `esPerimetro`).
   lineas.push(
     ...lineasSubItems({
       item,
@@ -2371,7 +2373,7 @@ function FilaItem({
   const [expandido, setExpandido] = useState(true);
   // En una placa de cielorraso, los materiales (soleras, montantes, tornillos,
   // fijaciones) se pliegan aparte, desde la línea "Placas": son cinco filas
-  // calculadas por placa, y el que está cargando m² y perímetro no las necesita.
+  // calculadas por placa, y el que está cargando los m² no las necesita.
   const [materialesAbiertos, setMaterialesAbiertos] = useState(true);
   // Si está abierto, el campo para nombrar un sub ítem nuevo aparece debajo
   // del título (ver `AgregarSubItem`), disparado por el "+" que está al lado
@@ -2412,8 +2414,8 @@ function FilaItem({
   const lineasRestantes = lineaPrincipal ? lineas.filter((l) => l.key !== "medido") : lineas;
   // Colapsar el ítem esconde sólo el bloque de sus sub ítems: las demás
   // líneas (+desperdicio%, bultos, material...) siguen viéndose igual. El
-  // perímetro de una placa no cuenta: es un dato de carga que va siempre a la
-  // vista, y si es el único sub ítem la flechita del título ni aparece.
+  // perímetro de una placa no cuenta porque no se dibuja: si es el único sub
+  // ítem, la flechita del título ni aparece.
   const plegables = new Set(
     item.subItems.filter((si) => !esPerimetro(item, si)).map((si) => si.id)
   );
@@ -2638,7 +2640,9 @@ function FilaItem({
                   </button>
                 </Tooltip>
               ) : (
-                item.subItems.length > 0 && <span className="w-3.5 shrink-0" aria-hidden />
+                (plegables.size > 0 || tieneMateriales) && (
+                  <span className="w-3.5 shrink-0" aria-hidden />
+                )
               )}
               {linea.etiqueta}
             </span>
