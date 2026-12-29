@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { ClipboardList } from "lucide-react";
+import { ClipboardList, FileSpreadsheet, FileText } from "lucide-react";
+import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -13,6 +14,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import { descargarExcelPresupuesto } from "@/components/computos/excel-presupuesto";
 import {
   abrirInformePresupuesto,
   type SeccionPresupuesto,
@@ -155,15 +157,25 @@ export function PresupuestarDialog({
   const imprimibles = listo.filter((s) => s.items.length > 0);
   const totalElegidos = imprimibles.reduce((acc, s) => acc + s.items.length, 0);
 
-  const generar = () => {
-    abrirInformePresupuesto({
+  const generar = async (formato: "pdf" | "excel") => {
+    const datos = {
       proyectoNombre,
       rubroNombre,
       tipo,
       modificadoEl,
       secciones: imprimibles,
       totales,
-    });
+    };
+    if (formato === "pdf") {
+      abrirInformePresupuesto(datos);
+    } else {
+      try {
+        await descargarExcelPresupuesto(datos);
+      } catch {
+        toast.error("No se pudo generar el Excel. Probá de nuevo.");
+        return;
+      }
+    }
     guardarItemsFuera(
       llaveConfig,
       items.filter((i) => !itemsElegidos.has(i.id)).map((i) => i.id)
@@ -186,9 +198,10 @@ export function PresupuestarDialog({
             Presupuestar {rubroNombre} · {TIPO_COMPUTO_LABEL[tipo]}
           </DialogTitle>
           <DialogDescription>
-            Se abre en una pestaña nueva con el diálogo de impresión; desde ahí
-            se guarda como PDF. Sale con la cantidad final de compra de cada
-            ítem, lista para que el proveedor la cotice.
+            Sale con la cantidad final de compra de cada ítem, lista para que
+            el proveedor la cotice. El PDF se abre en una pestaña nueva y se
+            guarda desde el diálogo de impresión; el Excel se descarga y
+            calcula los totales al completar los precios.
           </DialogDescription>
         </DialogHeader>
 
@@ -237,7 +250,7 @@ export function PresupuestarDialog({
           })}
         </div>
 
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-xs text-muted-foreground">
             {totalElegidos === 0
               ? "No queda nada para pedir."
@@ -247,9 +260,21 @@ export function PresupuestarDialog({
             <Button type="button" variant="outline" onClick={() => setOpen(false)}>
               Cancelar
             </Button>
-            <Button type="button" disabled={totalElegidos === 0} onClick={generar}>
-              <ClipboardList className="h-4 w-4" />
-              Generar
+            <Button
+              type="button"
+              disabled={totalElegidos === 0}
+              onClick={() => generar("excel")}
+            >
+              <FileSpreadsheet className="h-4 w-4" />
+              Excel
+            </Button>
+            <Button
+              type="button"
+              disabled={totalElegidos === 0}
+              onClick={() => generar("pdf")}
+            >
+              <FileText className="h-4 w-4" />
+              PDF
             </Button>
           </div>
         </div>

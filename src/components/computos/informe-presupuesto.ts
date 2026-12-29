@@ -23,6 +23,7 @@ import {
   materialesDePlaca,
   necesidadDePlaca,
   tipoDePlaca,
+  esPerimetro,
   esSeccionPuertas,
   formatCantidad,
   TIPO_COMPUTO_LABEL,
@@ -75,22 +76,71 @@ function urlLogo() {
   return `${origen}/logo-jes.png`;
 }
 
-function filaItem(item: ItemOpcion, datos: DatosInformePresupuesto) {
-  const total = datos.totales.get(item.id) ?? 0;
-  const vacio = item.mediciones.length === 0;
-  const { cantidad, unidad } = cantidadFinalCompra(item, total);
+/** Un renglón del pedido, ya resuelto y sin formato. */
+export type RenglonPresupuesto = {
+  nombre: string;
+  modelo: string | null;
+  /** Null = todavía sin medir: no es lo mismo que pedir cero. */
+  cantidad: number | null;
+  unidad: string;
+};
 
+/**
+ * Si el ítem todavía no tiene nada cargado. Las puertas no tienen mediciones
+ * propias, sólo las de sus sub ítems: mirar nada más las del ítem las daba por
+ * vacías. El perímetro no cuenta, porque no suma al total.
+ */
+function sinMedir(item: ItemOpcion) {
+  return (
+    item.mediciones.length === 0 &&
+    !item.subItems.some((si) => !esPerimetro(item, si) && si.mediciones.length > 0)
+  );
+}
+
+/**
+ * Los renglones de una sección: sus ítems y, si son placas, sus materiales.
+ *
+ * Los usan la hoja impresa y el Excel (excel-presupuesto.ts), para que los dos
+ * archivos del mismo pedido no puedan salir con cantidades distintas.
+ */
+export function renglonesDeSeccion(
+  seccion: SeccionPresupuesto,
+  totales: Map<string, number>
+): RenglonPresupuesto[] {
+  return [
+    ...seccion.items.map((item) => {
+      const { cantidad, unidad } = cantidadFinalCompra(item, totales.get(item.id) ?? 0);
+      return {
+        nombre: item.nombre,
+        modelo: item.modelo || null,
+        cantidad: sinMedir(item) ? null : cantidad,
+        unidad,
+      };
+    }),
+    ...renglonesMaterialesPlaca(seccion, totales),
+  ];
+}
+
+function filaRenglon(renglon: RenglonPresupuesto) {
   return `
     <tr>
       <td class="item-nombre">
-        ${esc(item.nombre)}
-        ${item.modelo ? `<div class="modelo">${esc(item.modelo)}</div>` : ""}
+        ${esc(renglon.nombre)}
+        ${renglon.modelo ? `<div class="modelo">${esc(renglon.modelo)}</div>` : ""}
       </td>
-      <td class="num">${esc(vacio ? "—" : formatCantidad(cantidad))}</td>
-      <td class="unidad">${esc(unidad)}</td>
+      <td class="num">${esc(renglon.cantidad === null ? "—" : formatCantidad(renglon.cantidad))}</td>
+      <td class="unidad">${esc(renglon.unidad)}</td>
       <td class="precio"></td>
       <td class="precio"></td>
     </tr>`;
+}
+
+/** Cuántas puertas hay que cotizar en total, sumando todos los tipos. */
+export function totalPuertas(seccion: SeccionPresupuesto, totales: Map<string, number>) {
+  return seccion.items.reduce(
+    (acc, item) => acc + cantidadFinalCompra(item, totales.get(item.id) ?? 0).cantidad,
+    0
+  );
 }
 
 /**
@@ -106,10 +156,7 @@ function filaItem(item: ItemOpcion, datos: DatosInformePresupuesto) {
  * cuanto deja de hacer falta repetirlo en cada tipo.
  */
 function filaTotalPuertas(seccion: SeccionPresupuesto, datos: DatosInformePresupuesto) {
-  const total = seccion.items.reduce((acc, item) => {
-    const { cantidad } = cantidadFinalCompra(item, datos.totales.get(item.id) ?? 0);
-    return acc + cantidad;
-  }, 0);
+  const total = totalPuertas(seccion, datos.totales);
 
   return `
     <tr class="fila-total">
@@ -127,13 +174,16 @@ function filaTotalPuertas(seccion: SeccionPresupuesto, datos: DatosInformePresup
  * tornillos, no uno por cada color de placa. Se suman los m² y las soleras (con su desperdicio) y recién ahí se
  * redondea, para no pedir una barra de más por tipo.
  */
-function filasMaterialesPlaca(seccion: SeccionPresupuesto, datos: DatosInformePresupuesto) {
+function renglonesMaterialesPlaca(
+  seccion: SeccionPresupuesto,
+  totales: Map<string, number>
+): RenglonPresupuesto[] {
   // El tipo sale del nombre de la sección, así que es el mismo en todas sus placas.
   const placas = seccion.items.filter((i) => tipoDePlaca(seccion, i) !== null);
   const tipo = placas.length > 0 ? tipoDePlaca(seccion, placas[0]) : null;
-  if (!tipo) return "";
+  if (!tipo) return [];
   const necesidad = placas
-    .map((i) => necesidadDePlaca(i, datos.totales))
+    .map((i) => necesidadDePlaca(i, totales))
     .reduce(
       (acc, n) => ({
         m2: acc.m2 + n.m2,
@@ -142,18 +192,12 @@ function filasMaterialesPlaca(seccion: SeccionPresupuesto, datos: DatosInformePr
       }),
       { m2: 0, m2Placa: 0, mlSolera: 0 }
     );
-  return materialesDePlaca(tipo, necesidad)
-    .map(
-      (material) => `
-    <tr>
-      <td class="item-nombre">${esc(material.nombre)}</td>
-      <td class="num">${esc(necesidad.m2 === 0 ? "—" : formatCantidad(material.cantidad))}</td>
-      <td class="unidad">${esc(material.unidad)}</td>
-      <td class="precio"></td>
-      <td class="precio"></td>
-    </tr>`
-    )
-    .join("");
+  return materialesDePlaca(tipo, necesidad).map((material) => ({
+    nombre: material.nombre,
+    modelo: null,
+    cantidad: necesidad.m2 === 0 ? null : material.cantidad,
+    unidad: material.unidad,
+  }));
 }
 
 function tablaSeccion(seccion: SeccionPresupuesto, datos: DatosInformePresupuesto) {
@@ -172,8 +216,7 @@ function tablaSeccion(seccion: SeccionPresupuesto, datos: DatosInformePresupuest
           </tr>
         </thead>
         <tbody>
-          ${seccion.items.map((item) => filaItem(item, datos)).join("")}
-          ${filasMaterialesPlaca(seccion, datos)}
+          ${renglonesDeSeccion(seccion, datos.totales).map(filaRenglon).join("")}
           ${puertas ? filaTotalPuertas(seccion, datos) : ""}
         </tbody>
       </table>

@@ -15,7 +15,8 @@ proyecto, en la tarjeta "Cómputo".
   - diálogos: `item-dialog`, `item-seccion-dialog`, `derivar-dialog`, `catalogo-dialog`
   - informes imprimibles (abren una ventana nueva y llaman a `print()`): `informe-rubro.ts`
     (grilla por niveles, para controlar en obra), `informe-presupuesto.ts` (lista para que
-    cotice un proveedor) e `informe-computo.ts`.
+    cotice un proveedor) e `informe-computo.ts`. El pedido de presupuesto también sale en
+    Excel (`excel-presupuesto.ts`), con los mismos renglones (`renglonesDeSeccion`).
 - Modelos en `prisma/schema.prisma`: `ComputoSeccion`, `ComputoItem`, `ComputoMedicion`,
   `ComputoFilaExtra`, `ComputoSubItem`, `ComputoSubItemMedicion`, `ComputoItemTipo`
   (catálogo), `ComputoFecha`, enums `UnidadComputo`
