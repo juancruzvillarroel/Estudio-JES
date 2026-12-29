@@ -1323,6 +1323,20 @@ export function esSeccionMamposteria(seccion: { nombre: string }): boolean {
 }
 
 /**
+ * ¿Este ítem es un muro de ladrillos? Tiene que estar en una sección de muros
+ * o de mampostería (cada obra la nombra a su manera), medirse en m² y comprarse
+ * por unidad: así quedan afuera, por ejemplo, un muro de hormigón en m³ o las
+ * placas de un tabique.
+ */
+export function esMuroDeLadrillo(
+  seccion: { nombre: string },
+  item: { unidad: UnidadComputo; rinde: number | null; rindeUnidad: UnidadComputo | null }
+): boolean {
+  const deMuros = esSeccionMamposteria(seccion) || /\bMUROS?\b/i.test(seccion.nombre);
+  return deMuros && item.unidad === "M2" && conversionDe(item)?.unidad === "UN";
+}
+
+/**
  * Lo que lleva el cielorraso de placa además de la placa, por m² (junta tomada,
  * una placa, montantes cada 40 cm). Son los consumos del manual técnico de
  * Durlock, punto 9.6, y valen igual para la estándar, la verde, la roja y la de

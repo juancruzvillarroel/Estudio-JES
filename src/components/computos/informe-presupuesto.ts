@@ -8,7 +8,8 @@
  * metro, le interesa cuánto le tiene que cotizar de cada cosa. Por eso es
  * una lista vertical, ítem por ítem, con la cantidad ya final —la misma que
  * se compraría, bultos redondeados incluidos— y columnas en blanco para que
- * la complete con el precio.
+ * la complete con el precio. La excepción son los muros de ladrillo, que van
+ * en m² (ver `cantidadAPedir`).
  *
  * Va vertical y en A4 apaisado no: es una lista angosta (ítem, modelo,
  * cantidad, unidad, precio, total), no una grilla ancha como el informe del
@@ -20,12 +21,15 @@
 
 import {
   cantidadFinalCompra,
+  conDesperdicio,
   materialesDePlaca,
   necesidadDePlaca,
   tipoDePlaca,
   esPerimetro,
+  esMuroDeLadrillo,
   esSeccionPuertas,
   formatCantidad,
+  simboloUnidad,
   TIPO_COMPUTO_LABEL,
   type ItemOpcion,
   type TipoComputo,
@@ -98,6 +102,21 @@ function sinMedir(item: ItemOpcion) {
 }
 
 /**
+ * La cantidad con la que un ítem sale en el pedido. Es la de compra, salvo en
+ * los muros de ladrillo: el estudio los pide en m² y no en palets, que no dicen
+ * cuánta pared hay. Los m² llevan la merma, igual que el resto de los renglones.
+ */
+function cantidadAPedir(seccion: SeccionPresupuesto, item: ItemOpcion, total: number) {
+  if (esMuroDeLadrillo(seccion, item)) {
+    return {
+      cantidad: conDesperdicio(total, item.desperdicio),
+      unidad: simboloUnidad(item.unidad),
+    };
+  }
+  return cantidadFinalCompra(item, total);
+}
+
+/**
  * Los renglones de una sección: sus ítems y, si son placas, sus materiales.
  *
  * Los usan la hoja impresa y el Excel (excel-presupuesto.ts), para que los dos
@@ -109,7 +128,7 @@ export function renglonesDeSeccion(
 ): RenglonPresupuesto[] {
   return [
     ...seccion.items.map((item) => {
-      const { cantidad, unidad } = cantidadFinalCompra(item, totales.get(item.id) ?? 0);
+      const { cantidad, unidad } = cantidadAPedir(seccion, item, totales.get(item.id) ?? 0);
       return {
         nombre: item.nombre,
         modelo: item.modelo || null,

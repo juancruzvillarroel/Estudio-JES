@@ -17,6 +17,7 @@ proyecto, en la tarjeta "Cómputo".
     (grilla por niveles, para controlar en obra), `informe-presupuesto.ts` (lista para que
     cotice un proveedor) e `informe-computo.ts`. El pedido de presupuesto también sale en
     Excel (`excel-presupuesto.ts`), con los mismos renglones (`renglonesDeSeccion`).
+    Los muros de ladrillo van ahí en m² con merma, no en palets (`esMuroDeLadrillo`).
 - Modelos en `prisma/schema.prisma`: `ComputoSeccion`, `ComputoItem`, `ComputoMedicion`,
   `ComputoFilaExtra`, `ComputoSubItem`, `ComputoSubItemMedicion`, `ComputoItemTipo`
   (catálogo), `ComputoFecha`, enums `UnidadComputo`
