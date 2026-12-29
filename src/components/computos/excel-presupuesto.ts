@@ -11,7 +11,7 @@
  * gratuita de xlsx no escribe estilos ni imágenes.
  */
 
-import type { Borders, Cell, Fill } from "exceljs";
+import type { Cell } from "exceljs";
 
 import {
   renglonesDeSeccion,
@@ -19,49 +19,25 @@ import {
   type DatosInformePresupuesto,
 } from "@/components/computos/informe-presupuesto";
 import { esSeccionPuertas, TIPO_COMPUTO_LABEL } from "@/lib/computos";
+import {
+  agregarEncabezado,
+  BLANCO,
+  BORDE,
+  BORDE_CIERRE,
+  descargarLibro,
+  fondo,
+  FUENTE,
+  GRIS,
+  OSCURO,
+  TINTA,
+  traerLogo,
+} from "@/lib/excel-estudio";
 
 /** Hasta dos decimales, igual que `formatCantidad` en la hoja impresa. */
 const redondear = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 
-/** Windows no acepta estos caracteres en el nombre de un archivo. */
-const paraArchivo = (texto: string) => texto.replace(/[\\/:*?"<>|]+/g, "-").trim();
-
-/** Los mismos colores que la hoja impresa. */
-const TINTA = { argb: "FF1F1F1F" };
-const GRIS = { argb: "FF6F6F6F" };
-const LINEA = { argb: "FFD9D9D9" };
-const OSCURO = { argb: "FF2B2B2B" };
-const BLANCO = { argb: "FFFFFFFF" };
-
-/** En píxeles, respetando la proporción de logo-jes.png (177×156). */
-const LOGO_EXT = { width: 54, height: 48 };
-
-const FUENTE = "Segoe UI";
 const FORMATO_PRECIO = "#,##0.00";
 const COLUMNAS = ["Ítem", "Cantidad", "Unidad", "Precio unitario", "Total"];
-
-const fondo = (color: { argb: string }): Fill => ({
-  type: "pattern",
-  pattern: "solid",
-  fgColor: color,
-});
-const BORDE: Partial<Borders> = {
-  top: { style: "thin", color: LINEA },
-  left: { style: "thin", color: LINEA },
-  bottom: { style: "thin", color: LINEA },
-  right: { style: "thin", color: LINEA },
-};
-const BORDE_CIERRE: Partial<Borders> = { ...BORDE, top: { style: "medium", color: OSCURO } };
-
-/** El logo, o null si no se pudo bajar: el pedido sale igual, sin logo. */
-async function traerLogo() {
-  try {
-    const respuesta = await fetch("/logo-jes.png");
-    return respuesta.ok ? await respuesta.arrayBuffer() : null;
-  } catch {
-    return null;
-  }
-}
 
 export async function armarExcelPresupuesto(
   datos: DatosInformePresupuesto,
@@ -90,8 +66,7 @@ export async function armarExcelPresupuesto(
   const conItems = datos.secciones.filter((s) => s.items.length > 0);
   const cuantosItems = conItems.reduce((acc, s) => acc + s.items.length, 0);
 
-  // Encabezado. La sangría deja a la izquierda el lugar del logo.
-  const encabezado = [
+  agregarEncabezado(libro, hoja, logo, COLUMNAS.length, [
     datos.proyectoNombre,
     `Pedido de presupuesto — ${datos.rubroNombre} · ${TIPO_COMPUTO_LABEL[datos.tipo]} — ${cuantosItems} ${
       cuantosItems === 1 ? "ítem" : "ítems"
@@ -105,25 +80,7 @@ export async function armarExcelPresupuesto(
         ? ` · Cómputo modificado el ${datos.modificadoEl.toLocaleDateString("es-AR")}`
         : ""
     }`,
-  ];
-  encabezado.forEach((texto, i) => {
-    const fila = hoja.addRow([texto]);
-    fila.height = i === 0 ? 26 : 17;
-    hoja.mergeCells(fila.number, 1, fila.number, COLUMNAS.length);
-    const celda = fila.getCell(1);
-    celda.font =
-      i === 0
-        ? { name: FUENTE, size: 16, bold: true, color: TINTA }
-        : { name: FUENTE, size: 9, color: GRIS };
-    celda.alignment = { vertical: "middle", indent: logo ? 8 : 0 };
-  });
-  for (let c = 1; c <= COLUMNAS.length; c++) {
-    hoja.getCell(encabezado.length, c).border = { bottom: { style: "thick", color: OSCURO } };
-  }
-  if (logo) {
-    const id = libro.addImage({ buffer: logo, extension: "png" });
-    hoja.addImage(id, { tl: { col: 0.05, row: 0.1 }, ext: LOGO_EXT });
-  }
+  ]);
 
   const vestir = (celda: Cell, columna: number) => {
     celda.border = BORDE;
@@ -217,18 +174,8 @@ export async function armarExcelPresupuesto(
 }
 
 export async function descargarExcelPresupuesto(datos: DatosInformePresupuesto) {
-  const contenido = await armarExcelPresupuesto(datos, await traerLogo());
-  const url = URL.createObjectURL(
-    new Blob([contenido], {
-      type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    })
-  );
-  const enlace = document.createElement("a");
-  enlace.href = url;
-  enlace.download = `${paraArchivo(
+  descargarLibro(
+    await armarExcelPresupuesto(datos, await traerLogo()),
     `Presupuesto ${datos.rubroNombre} ${TIPO_COMPUTO_LABEL[datos.tipo]} - ${datos.proyectoNombre}`
-  )}.xlsx`;
-  enlace.click();
-  // Un respiro antes de soltarla: algunos navegadores todavía la están leyendo.
-  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  );
 }

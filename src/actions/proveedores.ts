@@ -110,6 +110,10 @@ export async function deleteProveedor(id: string): Promise<ActionState> {
   if (pedidosCount > 0) {
     return { error: "No se puede eliminar: el proveedor tiene pedidos registrados." };
   }
+  const presupuestosCount = await prisma.presupuestoProveedor.count({ where: { proveedorId: id } });
+  if (presupuestosCount > 0) {
+    return { error: "No se puede eliminar: el proveedor tiene presupuestos cargados." };
+  }
 
   await prisma.proveedor.delete({ where: { id } });
   revalidatePath("/proveedores");

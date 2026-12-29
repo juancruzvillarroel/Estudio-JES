@@ -82,6 +82,8 @@ function urlLogo() {
 
 /** Un renglón del pedido, ya resuelto y sin formato. */
 export type RenglonPresupuesto = {
+  /** El ítem del cómputo de donde sale. Null en los materiales de las placas. */
+  itemId: string | null;
   nombre: string;
   modelo: string | null;
   /** Null = todavía sin medir: no es lo mismo que pedir cero. */
@@ -130,6 +132,7 @@ export function renglonesDeSeccion(
     ...seccion.items.map((item) => {
       const { cantidad, unidad } = cantidadAPedir(seccion, item, totales.get(item.id) ?? 0);
       return {
+        itemId: item.id,
         nombre: item.nombre,
         modelo: item.modelo || null,
         cantidad: sinMedir(item) ? null : cantidad,
@@ -212,6 +215,7 @@ function renglonesMaterialesPlaca(
       { m2: 0, m2Placa: 0, mlSolera: 0 }
     );
   return materialesDePlaca(tipo, necesidad).map((material) => ({
+    itemId: null,
     nombre: material.nombre,
     modelo: null,
     cantidad: necesidad.m2 === 0 ? null : material.cantidad,

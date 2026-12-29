@@ -10,6 +10,7 @@ import {
   ListChecks,
   NotebookPen,
   Ruler,
+  Scale,
   Wallet,
   type LucideIcon,
 } from "lucide-react";
@@ -42,6 +43,8 @@ export type ResumenProyecto = {
   documentacion: ResumenSeccion;
   /** El cómputo de la obra: las grillas de "Cómputos 2" (ver ComputoSection2). */
   computo: ResumenSeccion;
+  /** Los presupuestos que pasaron los proveedores. */
+  presupuestos: ResumenSeccion;
   /** Null cuando el usuario no tiene permiso de Flujo de fondos. */
   flujoFondos: ResumenSeccion | null;
 };
@@ -53,6 +56,7 @@ type ClaveSeccion =
   | "municipal"
   | "documentacion"
   | "computo"
+  | "presupuestos"
   | "flujo-fondos";
 
 const TONO_TEXTO = {
@@ -232,6 +236,7 @@ export function ProyectoSecciones({
   municipal,
   documentacion,
   computo,
+  presupuestos,
   flujoFondos,
 }: {
   resumen: ResumenProyecto;
@@ -241,6 +246,7 @@ export function ProyectoSecciones({
   municipal: React.ReactNode;
   documentacion: React.ReactNode;
   computo: React.ReactNode;
+  presupuestos: React.ReactNode;
   /** Null cuando el usuario no tiene permiso de Flujo de fondos. */
   flujoFondos: React.ReactNode | null;
 }) {
@@ -253,6 +259,7 @@ export function ProyectoSecciones({
     municipal: { titulo: "Municipal", nodo: municipal },
     documentacion: { titulo: "Documentación", nodo: documentacion },
     computo: { titulo: "Cómputo", nodo: computo },
+    presupuestos: { titulo: "Presupuestos", nodo: presupuestos },
     "flujo-fondos": { titulo: "Flujo de fondos", nodo: flujoFondos },
   };
 
@@ -276,8 +283,8 @@ export function ProyectoSecciones({
   // de cada una depende de cuántas haya en total (ver `spanTarjeta`), y eso solo
   // se sabe después de descartar la de Flujo de fondos cuando no hay permiso.
   // El orden es el de la portada: arriba lo que se consulta seguido
-  // (documentación, tareas, trámites) y abajo las tres que siguen la obra en sí,
-  // en el orden en que se encadenan: se computa, se compra, se paga.
+  // (documentación, tareas, trámites) y abajo las que siguen la obra en sí,
+  // en el orden en que se encadenan: se computa, se cotiza, se compra, se paga.
   const tarjetas: {
     clave: ClaveSeccion;
     titulo: string;
@@ -321,6 +328,13 @@ export function ProyectoSecciones({
       descripcion: "Partidas y mediciones de la obra",
       icono: Ruler,
       resumen: resumen.computo,
+    },
+    {
+      clave: "presupuestos",
+      titulo: "Presupuestos",
+      descripcion: "Cotizaciones de proveedores",
+      icono: Scale,
+      resumen: resumen.presupuestos,
     },
     {
       clave: "movimientos",

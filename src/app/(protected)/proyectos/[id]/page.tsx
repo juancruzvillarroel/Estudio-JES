@@ -15,6 +15,7 @@ import {
 import { TipoMovimientoBadge } from "@/components/movimientos/tipo-movimiento-badge";
 import { MunicipalSection } from "@/components/municipal/municipal-section";
 import { ComputoSection2 } from "@/components/computos/computo-section-2";
+import { PresupuestosSection } from "@/components/presupuestos/presupuestos-section";
 import { DocumentacionSection } from "@/components/documentacion/documentacion-section";
 import { TareasSection } from "@/components/tareas/tareas-section";
 import { MinutasSection } from "@/components/minutas/minutas-section";
@@ -126,6 +127,7 @@ export default async function ProyectoDetallePage({
     minutasTotal,
     ultimaMinuta,
     decisionesMinutas,
+    pedidosPresupuesto,
   ] = await Promise.all([
       prisma.proyecto.findUnique({ where: { id } }),
       prisma.pedido.findMany({
@@ -200,6 +202,12 @@ export default async function ProyectoDetallePage({
         select: { fecha: true },
       }),
       prisma.minuta.count({ where: { proyectoId: id, categoria: { not: "OBRA" } } }),
+      // Para la tarjeta de Presupuestos: cuántos llegaron, de cuántos rubros y
+      // en cuántos pedidos falta decidir.
+      prisma.pedidoPresupuesto.findMany({
+        where: { proyectoId: id },
+        select: { rubroId: true, elegidoId: true, _count: { select: { presupuestos: true } } },
+      }),
     ]);
 
   if (!proyecto) {
@@ -326,6 +334,10 @@ export default async function ProyectoDetallePage({
   const saldoUSD = aportadoUSD - gastadoUSD;
   const ultimoMovimiento = movimientos[0];
 
+  const pedidosCotizados = pedidosPresupuesto.filter((p) => p._count.presupuestos > 0);
+  const presupuestosTotal = pedidosCotizados.reduce((acc, p) => acc + p._count.presupuestos, 0);
+  const presupuestosSinElegir = pedidosCotizados.filter((p) => p.elegidoId === null).length;
+
   const resumen: ResumenProyecto = {
     movimientos: {
       valor: String(movimientos.length),
@@ -382,6 +394,25 @@ export default async function ProyectoDetallePage({
         itemsComputo > 0
           ? [{ etiqueta: "Faltan computar", valor: String(itemsComputo - itemsComputados) }]
           : [],
+    },
+    presupuestos: {
+      valor: String(presupuestosTotal),
+      detalle: plural(presupuestosTotal, "presupuesto recibido", "presupuestos recibidos"),
+      progreso: null,
+      tono: "neutral",
+      chips: [
+        ...(pedidosCotizados.length > 0
+          ? [
+              {
+                etiqueta: "Rubros cotizados",
+                valor: String(new Set(pedidosCotizados.map((p) => p.rubroId)).size),
+              },
+            ]
+          : []),
+        ...(presupuestosSinElegir > 0
+          ? [{ etiqueta: "Sin elegir", valor: String(presupuestosSinElegir) }]
+          : []),
+      ],
     },
     minutas: {
       valor: String(minutasTotal),
@@ -581,6 +612,11 @@ export default async function ProyectoDetallePage({
         computo={
           <Suspense fallback={<SeccionCargando />}>
             <ComputoSection2 proyectoId={proyecto.id} proyectoNombre={proyecto.nombre} />
+          </Suspense>
+        }
+        presupuestos={
+          <Suspense fallback={<SeccionCargando />}>
+            <PresupuestosSection proyectoId={proyecto.id} proyectoNombre={proyecto.nombre} />
           </Suspense>
         }
         flujoFondos={

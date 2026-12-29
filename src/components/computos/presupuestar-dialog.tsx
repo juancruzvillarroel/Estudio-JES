@@ -4,6 +4,8 @@ import { useState } from "react";
 import { ClipboardList, FileSpreadsheet, FileText } from "lucide-react";
 import { toast } from "sonner";
 
+import { registrarPedidoDesdeComputo } from "@/actions/presupuestos-proveedor";
+import { redondear2 } from "@/lib/presupuestos-proveedor";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -17,6 +19,7 @@ import {
 import { descargarExcelPresupuesto } from "@/components/computos/excel-presupuesto";
 import {
   abrirInformePresupuesto,
+  renglonesDeSeccion,
   type SeccionPresupuesto,
 } from "@/components/computos/informe-presupuesto";
 import {
@@ -181,6 +184,27 @@ export function PresupuestarDialog({
       items.filter((i) => !itemsElegidos.has(i.id)).map((i) => i.id)
     );
     setOpen(false);
+
+    // Queda guardado en la sección Presupuestos, para cargar ahí lo que
+    // conteste cada proveedor. Va después de sacar el archivo: si esto falla,
+    // el pedido ya salió igual.
+    const guardado = await registrarPedidoDesdeComputo({
+      proyectoId: secciones[0].proyectoId,
+      rubroId: secciones[0].rubroId,
+      tipo,
+      items: imprimibles.flatMap((seccion) =>
+        renglonesDeSeccion(seccion, totales).map((r) => ({
+          computoItemId: r.itemId,
+          seccion: seccion.nombre,
+          nombre: r.nombre,
+          modelo: r.modelo,
+          cantidad: r.cantidad === null ? null : redondear2(r.cantidad),
+          unidad: r.unidad,
+        }))
+      ),
+    }).catch(() => ({ success: false as const, error: "No se pudo guardar el pedido." }));
+    if (guardado.success) toast.success("El pedido quedó guardado en Presupuestos.");
+    else toast.error(`El archivo salió bien, pero: ${guardado.error}`);
   };
 
   if (items.length === 0) return null;
@@ -201,7 +225,8 @@ export function PresupuestarDialog({
             Sale con la cantidad final de compra de cada ítem, lista para que
             el proveedor la cotice. El PDF se abre en una pestaña nueva y se
             guarda desde el diálogo de impresión; el Excel se descarga y
-            calcula los totales al completar los precios.
+            calcula los totales al completar los precios. El pedido queda
+            guardado en Presupuestos.
           </DialogDescription>
         </DialogHeader>
 

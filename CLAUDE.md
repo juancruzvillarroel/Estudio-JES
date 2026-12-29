@@ -57,6 +57,12 @@ Entre paréntesis, la clave de permiso que piden sus Server Actions (`requireSec
   Archivos: `actions/proyectos.ts`, `actions/niveles-proyecto.ts`, `components/proyectos/`.
 - **Cómputo** (`proyectos`): mediciones de la obra por rubro, sección y nivel.
   Detalle en `src/components/computos/CLAUDE.md`.
+- **Presupuestos** (`proyectos`): lo que cotizan los proveedores. Un pedido (la lista que se
+  mandó: se guarda sola al exportar desde Presupuestar, o se arma acá trayendo los ítems de
+  un rubro del cómputo) tiene varios presupuestos, y se comparan ítem por ítem. De cada ítem
+  se carga el unitario o el total, pero se guarda sólo el unitario. No es el presupuesto proyectado de Flujo de fondos.
+  `actions/presupuestos-proveedor.ts`, `src/lib/presupuestos-proveedor.ts`,
+  `components/presupuestos/`.
 - **Flujo de fondos** (`flujo-fondos`): gastos, aportes, facturas, presupuesto, ventas y
   honorarios. Detalle en `src/components/flujo-fondos/CLAUDE.md`.
 - **Pedidos y entregas** (`pedidos`): pedidos de materiales a proveedores y sus entregas.

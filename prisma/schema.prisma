@@ -251,6 +251,9 @@ model Proyecto {
   computoFechas    ComputoFecha[]
   eventos          Evento[]
   minutas          Minuta[]
+
+  // Pedidos de cotización y los presupuestos que contestaron los proveedores.
+  pedidosPresupuesto PedidoPresupuesto[]
 }
 
 // Catálogo de categorías de la pestaña "Municipal": igual que
@@ -495,6 +498,7 @@ model Proveedor {
 
   movimientosFondo MovimientoFondo[]
   facturas         Factura[]
+  presupuestos     PresupuestoProveedor[]
 }
 
 model Rubro {
@@ -544,6 +548,8 @@ model Rubro {
   computo          ComputoItem[]
   computoSecciones ComputoSeccion[]
   computoFechas    ComputoFecha[]
+
+  pedidosPresupuesto PedidoPresupuesto[]
 }
 
 // De qué lado de la obra es un cómputo: lo que se compra, o lo que se paga por
@@ -1460,6 +1466,8 @@ model ComputoItem {
   // Los sub ítems de este ítem (ver ComputoSubItem). Por ahora sólo se usan
   // en la sección PUERTAS.
   subItems   ComputoSubItem[]
+  // Los renglones de pedidos de cotización que salieron de este ítem.
+  renglonesPresupuesto PedidoPresupuestoItem[]
 
   @@index([proyectoId])
   @@index([rubroId])
@@ -1674,4 +1682,128 @@ model MinutaPunto {
   orden    Int    @default(0)
 
   @@index([minutaId])
+}
+
+// ---------------------------------------------------------------------------
+// Presupuestos de proveedores
+// ---------------------------------------------------------------------------
+//
+// No confundir con PresupuestoItem, que es lo que se PLANEA gastar en la obra
+// (Flujo de fondos). Esto es lo que se le pide cotizar a los proveedores y lo
+// que cada uno contesta.
+
+// Un pedido de cotización: la lista de ítems que se manda a cotizar. Se crea
+// solo al exportar desde "Presupuestar" en el cómputo, o a mano para lo que no
+// salió del sistema. Todos los presupuestos que cuelgan de él contestan la
+// misma lista, y por eso se pueden comparar renglón por renglón.
+model PedidoPresupuesto {
+  id         String      @id @default(cuid())
+  proyectoId String
+  proyecto   Proyecto    @relation(fields: [proyectoId], references: [id], onDelete: Cascade)
+  rubroId    String
+  rubro      Rubro       @relation(fields: [rubroId], references: [id])
+  tipo       TipoComputo
+  // Para distinguir dos pedidos del mismo rubro ("Solo revoques"). Opcional.
+  nombre     String?
+  createdAt  DateTime    @default(now())
+  updatedAt  DateTime    @updatedAt
+
+  // El presupuesto con el que se decidió ir. Vive acá, y no como un tilde en
+  // cada presupuesto, para que no pueda haber dos elegidos a la vez.
+  elegidoId String?               @unique
+  elegido   PresupuestoProveedor? @relation("PresupuestoElegido", fields: [elegidoId], references: [id], onDelete: SetNull)
+
+  items        PedidoPresupuestoItem[]
+  presupuestos PresupuestoProveedor[]  @relation("PresupuestosDelPedido")
+
+  @@index([proyectoId])
+  @@index([rubroId])
+}
+
+// Un renglón del pedido. Es una FOTO de lo que se pidió: nombre, cantidad y
+// unidad se copian en vez de leerse del cómputo, porque el proveedor cotizó esa
+// cantidad y no la que tenga el cómputo hoy. El vínculo con el ítem sirve sólo
+// para avisar cuando las dos dejaron de coincidir.
+model PedidoPresupuestoItem {
+  id            String            @id @default(cuid())
+  pedidoId      String
+  pedido        PedidoPresupuesto @relation(fields: [pedidoId], references: [id], onDelete: Cascade)
+  computoItemId String?
+  computoItem   ComputoItem?      @relation(fields: [computoItemId], references: [id], onDelete: SetNull)
+  // El nombre de la sección del cómputo (MAMPOSTERÍA), para agrupar.
+  seccion       String?
+  nombre        String
+  modelo        String?
+  // Null = se pidió sin cantidad: se compara el unitario, pero no suma.
+  cantidad      Decimal?          @db.Decimal(14, 2)
+  // Texto y no UnidadComputo: puede ser un bulto ("palets") o "viajes".
+  unidad        String
+  orden         Int               @default(0)
+
+  precios PresupuestoProveedorPrecio[]
+
+  @@index([pedidoId])
+  @@index([computoItemId])
+}
+
+// Lo que contestó un proveedor. Los totales no se guardan: se calculan en
+// src/lib/presupuestos-proveedor.ts.
+model PresupuestoProveedor {
+  id          String            @id @default(cuid())
+  pedidoId    String
+  pedido      PedidoPresupuesto @relation("PresupuestosDelPedido", fields: [pedidoId], references: [id], onDelete: Cascade)
+  proveedorId String
+  proveedor   Proveedor         @relation(fields: [proveedorId], references: [id])
+  fecha       DateTime
+  validoHasta DateTime?
+  moneda      Moneda            @default(ARS)
+  // Pesos por dólar. Obligatorio en los que vienen en dólares: sin esto no hay
+  // forma de ponerlos al lado de uno en pesos.
+  tipoCambio  Decimal?          @db.Decimal(10, 4)
+  // Si los precios cargados ya tienen el IVA adentro, y de cuánto es.
+  incluyeIva    Boolean  @default(false)
+  ivaPorcentaje Decimal  @default(21) @db.Decimal(5, 2)
+  // Cuando pasan un solo número por todo. Si está, los precios por ítem no
+  // cuentan para el total.
+  totalCerrado  Decimal? @db.Decimal(14, 2)
+  formaPago     String?
+  plazo         String?
+  notas         String?
+  archivoUrl    String?
+  archivoNombre String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  precios   PresupuestoProveedorPrecio[]
+  extras    PresupuestoProveedorExtra[]
+  elegidoEn PedidoPresupuesto?           @relation("PresupuestoElegido")
+
+  @@index([pedidoId])
+  @@index([proveedorId])
+}
+
+// El precio unitario de un renglón. Que no haya fila quiere decir "no lo cotizó".
+model PresupuestoProveedorPrecio {
+  id             String                @id @default(cuid())
+  presupuestoId  String
+  presupuesto    PresupuestoProveedor  @relation(fields: [presupuestoId], references: [id], onDelete: Cascade)
+  itemId         String
+  item           PedidoPresupuestoItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  precioUnitario Decimal               @db.Decimal(14, 2)
+
+  @@unique([presupuestoId, itemId])
+  @@index([itemId])
+}
+
+// Lo que un proveedor agrega por su cuenta y no estaba en el pedido: flete,
+// descarga, andamios. Suma a su total.
+model PresupuestoProveedorExtra {
+  id            String               @id @default(cuid())
+  presupuestoId String
+  presupuesto   PresupuestoProveedor @relation(fields: [presupuestoId], references: [id], onDelete: Cascade)
+  descripcion   String
+  monto         Decimal              @db.Decimal(14, 2)
+  orden         Int                  @default(0)
+
+  @@index([presupuestoId])
 }

@@ -91,6 +91,10 @@ export async function deleteRubro(id: string): Promise<ActionState> {
   if (materialesCount > 0) {
     return { error: "No se puede eliminar: el rubro tiene materiales asociados." };
   }
+  const presupuestosCount = await prisma.pedidoPresupuesto.count({ where: { rubroId: id } });
+  if (presupuestosCount > 0) {
+    return { error: "No se puede eliminar: el rubro tiene pedidos de presupuesto." };
+  }
 
   await prisma.rubro.delete({ where: { id } });
   revalidatePath("/proveedores");
