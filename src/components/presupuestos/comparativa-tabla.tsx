@@ -19,9 +19,19 @@ import { formatCantidad } from "@/lib/computos";
 import {
   agruparPorSeccion,
   comparar,
+  formatMasCaro,
+  hayDiferencias,
+  masCaro,
+  totalMasCaro,
   type PedidoPresupuestoOpcion,
 } from "@/lib/presupuestos-proveedor";
 import { cn, formatFecha, formatMontoMoneda } from "@/lib/utils";
+
+/** El "+12,5%" que va debajo de un precio que no es el mejor. */
+function Diferencia({ fraccion }: { fraccion: number | null }) {
+  if (fraccion === null) return null;
+  return <div className="text-xs font-normal text-error">{formatMasCaro(fraccion)}</div>;
+}
 
 /** Una columna por presupuesto y una fila por ítem, con el mejor precio en verde. */
 export function ComparativaTabla({
@@ -215,6 +225,7 @@ export function ComparativaTabla({
                               <div className={cn(mejor && "font-semibold text-success")}>
                                 {plata(unitario)}
                               </div>
+                              <Diferencia fraccion={masCaro(unitario, c.mejorUnitario[item.id])} />
                               {col.totales[item.id] !== undefined && (
                                 <div className="text-xs text-muted-foreground">
                                   {plata(col.totales[item.id])}
@@ -266,6 +277,7 @@ export function ComparativaTabla({
                     >
                       {plata(x.total)}
                     </div>
+                    <Diferencia fraccion={totalMasCaro(x, c.mejorTotal)} />
                     {x.faltan > 0 && (
                       <div className="text-xs font-normal text-warning">
                         {x.faltan === 1 ? "falta 1 ítem" : `faltan ${x.faltan} ítems`}
@@ -308,6 +320,11 @@ export function ComparativaTabla({
         </table>
       </div>
 
+      {hayDiferencias(c) && (
+        <p className="text-xs text-muted-foreground">
+          El porcentaje es cuánto más caro es que el mejor precio, que está en verde.
+        </p>
+      )}
       {convertidos.length > 0 && (
         <p className="text-xs text-muted-foreground">
           Pasados a pesos:{" "}

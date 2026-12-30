@@ -179,6 +179,28 @@ function menorDe(valores: number[]) {
   return valores.some((v) => v > menor) ? menor : null;
 }
 
+/**
+ * Cuánto más caro es un precio que el mejor, como fracción (0,12 = 12% más).
+ * Null si es el mejor o si no hay con qué compararlo.
+ */
+export function masCaro(valor: number, mejor: number | null | undefined) {
+  return mejor && valor > mejor ? valor / mejor - 1 : null;
+}
+
+/** "+12,5%". Lo que redondearía a cero se aclara, porque no es el mismo precio. */
+export function formatMasCaro(fraccion: number) {
+  if (fraccion < 0.0005) return "+ menos de 0,1%";
+  return `+${(fraccion * 100).toLocaleString("es-AR", { maximumFractionDigits: 1 })}%`;
+}
+
+/** Al que le faltan ítems no se le calcula: su total es más bajo por lo que no cotizó. */
+export const totalMasCaro = (columna: ColumnaComparativa, mejorTotal: number | null) =>
+  columna.faltan === 0 ? masCaro(columna.total, mejorTotal) : null;
+
+/** Si hay algún porcentaje para mostrar, y entonces hace falta explicar qué es. */
+export const hayDiferencias = (c: Comparativa) =>
+  c.mejorTotal !== null || Object.keys(c.mejorUnitario).length > 0;
+
 export function comparar(pedido: PedidoPresupuestoOpcion, conIva: boolean): Comparativa {
   // En dólares sólo si TODOS cotizaron en dólares: así no se convierte nada que
   // no haga falta. Apenas hay uno en pesos, se lee todo en pesos.
